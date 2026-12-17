@@ -20,7 +20,7 @@ copy /y "OPEN_FIREWALL_PORTS.bat" "%TARGET_DIR%\" >nul
 if not exist "%TARGET_DIR%\config.ini" copy /y "config.ini" "%TARGET_DIR%\" >nul
 if exist "bridge_local.db" if not exist "%TARGET_DIR%\bridge_local.db" copy /y "bridge_local.db" "%TARGET_DIR%\" >nul
 
-echo [3/4] Opening Firewall Port 5002 & Creating Shortcuts...
+echo [3/4] Opening Firewall Port 5002 and Creating Shortcuts...
 netsh advfirewall firewall delete rule name="Autolyser250 Port 5002" >nul 2>&1
 netsh advfirewall firewall add rule name="Autolyser250 Port 5002" dir=in action=allow protocol=TCP localport=5002 profile=any >nul 2>&1
 
