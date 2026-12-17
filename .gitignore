@@ -28,8 +28,11 @@ logs/
 proc.txt
 dump_tabs.txt
 
-# Databases (local state)
+# Databases & generated configs (local state)
 bridge_local.db
+bridge_local.db-journal
+*.db-journal
+config.ini
 
 # Local environment overrides
 .env
