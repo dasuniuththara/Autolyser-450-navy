@@ -21,7 +21,8 @@ import serial.tools.list_ports
 
 from config import AppConfig
 from data_store import LocalDataStore
-from simulator import simulate_analyzer_run
+from simulator import simulate_analyzer_run, simulate_variable_serial_tcp
+from dialab_variable_protocol import VariableSerialLayout, build_variable_worklist_frame
 from security import AdminSessionManager, hash_pin, verify_pin
 
 logger = logging.getLogger("web_server")
@@ -197,6 +198,14 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
             if not self._require_admin():
                 return
             self.handle_post_host_query_config(payload)
+        elif path == "/api/config/variable-serial":
+            if not self._require_admin():
+                return
+            self.handle_post_variable_serial_config(payload)
+        elif path == "/api/variable-serial/poll":
+            self.handle_post_variable_serial_poll(payload)
+        elif path == "/api/variable-serial/push-order":
+            self.handle_post_variable_serial_push_order(payload)
         elif path == "/api/worklist/local-orders":
             self.handle_post_local_worklist_order(payload)
         elif path == "/api/worklist/simulate-scan":
@@ -270,6 +279,7 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
         db = DatabaseManager(config.db, config.analyzer.machine_id)
         db_connected = check_db_cached(db)
 
+        vs = getattr(config, "variable_serial", None)
         data = {
             "status": "ONLINE",
             "tcp_enabled": config.network.enabled,
@@ -278,6 +288,9 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
             "serial_enabled": config.serial.enabled,
             "serial_port": config.serial.port,
             "serial_baudrate": config.serial.baudrate,
+            "protocol_mode": getattr(vs, "protocol_mode", "AUTO"),
+            "poll_enabled": getattr(vs, "poll_enabled", False),
+            "poll_interval_seconds": getattr(vs, "poll_interval_seconds", 5),
             "machine_id": config.analyzer.machine_id,
             "machine_name": config.analyzer.name,
             "db_status": "Connected (Live)" if db_connected else "Offline (SQLite Cache Active)",
@@ -296,9 +309,11 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
         store = LocalDataStore()
         stats = store.get_kpi_stats()
 
+        vs = getattr(config, "variable_serial", None)
         health = {
             "service": "Dialab Autolyser 450 HHIMS Middleware — Navy Hospital",
             "status": "HEALTHY" if db_connected else "DEGRADED (OFFLINE_CACHE_ACTIVE)",
+            "protocol_mode": getattr(vs, "protocol_mode", "AUTO"),
             "tcp_enabled": config.network.enabled,
             "tcp_host": config.network.host,
             "tcp_listener_port": config.network.port,
@@ -367,6 +382,19 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
                 "exclude_completed_items": config.host_query.exclude_completed_items,
                 "max_frame_len": config.host_query.max_frame_len,
                 "use_local_fallback_orders": config.host_query.use_local_fallback_orders
+            },
+            "variable_serial": {
+                "protocol_mode": config.variable_serial.protocol_mode,
+                "poll_enabled": config.variable_serial.poll_enabled,
+                "poll_interval_seconds": config.variable_serial.poll_interval_seconds,
+                "patient_code_len": config.variable_serial.patient_code_len,
+                "list_type_len": config.variable_serial.list_type_len,
+                "sample_type_len": config.variable_serial.sample_type_len,
+                "report_count_len": config.variable_serial.report_count_len,
+                "test_code_len": config.variable_serial.test_code_len,
+                "result_value_len": config.variable_serial.result_value_len,
+                "flag_len": config.variable_serial.flag_len,
+                "checksum_len": config.variable_serial.checksum_len,
             }
         })
 
@@ -941,6 +969,127 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
         except Exception as e:
             self._send_json({"error": f"Failed to save Host Query settings: {e}"}, status=500)
 
+    def handle_post_variable_serial_config(self, payload: Dict[str, Any]):
+        """Updates and persists [VariableSerial] protocol layout & polling settings to config.ini."""
+        config = AppConfig()
+        vs = config.variable_serial
+        if payload.get("protocol_mode"):
+            pm = str(payload["protocol_mode"]).strip().upper()
+            if pm in ("VARIABLE_SERIAL", "AUTO", "ASTM"):
+                vs.protocol_mode = pm
+        if "poll_enabled" in payload:
+            vs.poll_enabled = bool(payload["poll_enabled"])
+        if payload.get("poll_interval_seconds") is not None:
+            vs.poll_interval_seconds = max(1, int(payload["poll_interval_seconds"]))
+        for fld, min_v in [
+            ("patient_code_len", 1),
+            ("list_type_len", 0),
+            ("sample_type_len", 0),
+            ("report_count_len", 1),
+            ("test_code_len", 1),
+            ("result_value_len", 1),
+            ("flag_len", 0),
+            ("checksum_len", 0),
+        ]:
+            if payload.get(fld) is not None and str(payload[fld]).strip() != "":
+                setattr(vs, fld, max(min_v, int(payload[fld])))
+
+        try:
+            config.save()
+            try:
+                from bridge_server import SelectraBridgeServer
+                server_instance = SelectraBridgeServer.get_instance()
+                if server_instance:
+                    server_instance.reload_config()
+            except Exception as re_err:
+                logger.warning(f"Could not dynamically notify bridge server: {re_err}")
+
+            store = LocalDataStore()
+            store.log_connectivity_event(
+                "SYSTEM", "VAR_SERIAL_CONFIG", "INFO",
+                f"Variable Serial protocol settings saved (Mode: {vs.protocol_mode}, Poll: {vs.poll_enabled} @ {vs.poll_interval_seconds}s)",
+                client_info=f"Layout={vs.patient_code_len}/{vs.test_code_len}/{vs.result_value_len}/CS{vs.checksum_len}",
+            )
+            self._send_json({"success": True, "message": "Dialab Variable Serial settings saved!", "variable_serial": {
+                "protocol_mode": vs.protocol_mode,
+                "poll_enabled": vs.poll_enabled,
+                "poll_interval_seconds": vs.poll_interval_seconds,
+                "patient_code_len": vs.patient_code_len,
+                "test_code_len": vs.test_code_len,
+                "result_value_len": vs.result_value_len,
+                "checksum_len": vs.checksum_len,
+            }})
+        except Exception as e:
+            self._send_json({"error": f"Failed to save Variable Serial settings: {e}"}, status=500)
+
+    def handle_post_variable_serial_poll(self, payload: Dict[str, Any]):
+        """Triggers an immediate STX -> ACK -> R/L/A poll on the active COM port."""
+        cmd = str(payload.get("command") or "R").strip().upper()
+        try:
+            from bridge_server import SelectraBridgeServer
+            srv = SelectraBridgeServer.get_instance()
+            if srv and srv.serial_listener:
+                res = srv.serial_listener.poll_variable_serial(command=cmd)
+                self._send_json(res, status=200)
+                return
+            self._send_json({
+                "success": False,
+                "status": "SERVER_UNAVAILABLE",
+                "command": cmd,
+                "message": "Bridge serial listener is not initialized in this mode.",
+            }, status=200)
+        except Exception as e:
+            self._send_json({"success": False, "status": "ERROR", "message": str(e)}, status=500)
+
+    def handle_post_variable_serial_push_order(self, payload: Dict[str, Any]):
+        """Builds and pushes (or previews when COM offline) a fixed-width Variable Serial patient order frame."""
+        sample_id = str(payload.get("sample_id") or "").strip()
+        test_codes = payload.get("test_codes") or []
+        if isinstance(test_codes, str):
+            test_codes = [c.strip() for c in test_codes.split(",") if c.strip()]
+        list_type = str(payload.get("list_type") or "T").strip().upper()[:1] or "T"
+        sample_type = str(payload.get("sample_type") or "S").strip().upper()[:1] or "S"
+        if not sample_id or not test_codes:
+            self._send_json({"error": "sample_id and test_codes are required"}, status=400)
+            return
+
+        try:
+            from bridge_server import SelectraBridgeServer
+            srv = SelectraBridgeServer.get_instance()
+            if srv and srv.serial_listener:
+                res = srv.serial_listener.push_variable_worklist_order(
+                    sample_id=sample_id,
+                    test_codes=test_codes,
+                    list_type=list_type,
+                    sample_type=sample_type,
+                )
+                self._send_json(res, status=200)
+                return
+
+            cfg = AppConfig()
+            vs = cfg.variable_serial
+            layout = VariableSerialLayout(
+                patient_code_len=vs.patient_code_len,
+                list_type_len=vs.list_type_len,
+                sample_type_len=vs.sample_type_len,
+                report_count_len=vs.report_count_len,
+                test_code_len=vs.test_code_len,
+                result_value_len=vs.result_value_len,
+                flag_len=vs.flag_len,
+                checksum_len=vs.checksum_len,
+            )
+            frame = build_variable_worklist_frame(sample_id, test_codes, list_type, sample_type, layout)
+            self._send_json({
+                "success": True,
+                "transmitted": False,
+                "status": "PREVIEW_ONLY",
+                "frame_ascii": frame[1:-1].decode("latin1", errors="replace"),
+                "frame_hex": frame.hex(" "),
+                "message": f"Built fixed-width Dialab Variable Serial order frame for '{sample_id}' ({len(test_codes)} tests).",
+            })
+        except Exception as e:
+            self._send_json({"success": False, "error": str(e)}, status=500)
+
 
     def handle_get_logs(self):
         config = AppConfig()
@@ -959,6 +1108,7 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
 
     def handle_post_simulate(self, payload):
         preset = payload.get("preset", "normal")
+        protocol = str(payload.get("protocol") or "").strip().lower()
         channel = payload.get("channel", "tcp")
         config = AppConfig()
         host, port = self._get_active_tcp_endpoint(config)
@@ -966,6 +1116,18 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
         try:
             barcode = f"NAVY-{int(time.time()) % 100000:05d}"
             hin = f"HIN-{int(time.time()) % 900000 + 100000}"
+
+            if protocol == "variable_serial" or preset == "variable_serial":
+                target_barcode = payload.get("barcode") or barcode
+                res = simulate_variable_serial_tcp(host=host, port=port, sample_order_id=target_barcode)
+                self._send_json({
+                    "success": res.get("success", False),
+                    "protocol": "variable_serial",
+                    "sample_id": target_barcode,
+                    "frame_preview": res.get("frame_preview", ""),
+                    "message": f"Variable Serial fixed-width report (STX/EOT Mod-256) dispatched for '{target_barcode}' (ACK={res.get('ack_received')}).",
+                })
+                return
 
             if channel == "serial":
                 serial_port = payload.get("serial_port", config.serial.port)

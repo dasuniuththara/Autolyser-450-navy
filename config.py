@@ -180,6 +180,21 @@ class HostQueryConfig:
     use_local_fallback_orders: bool = True
 
 
+@dataclass
+class VariableSerialConfig:
+    protocol_mode: str = "AUTO"             # AUTO (ASTM + Variable Serial Auto-Convert), VARIABLE_SERIAL, ASTM
+    poll_enabled: bool = False
+    poll_interval_seconds: int = 5
+    patient_code_len: int = 15
+    list_type_len: int = 1
+    sample_type_len: int = 1
+    report_count_len: int = 3
+    test_code_len: int = 4
+    result_value_len: int = 7
+    flag_len: int = 0
+    checksum_len: int = 3
+
+
 class AppConfig:
     def __init__(self, config_file_path: str = "config.ini", env_file_path: Optional[str] = None):
         if not os.path.isabs(config_file_path):
@@ -210,6 +225,7 @@ class AppConfig:
         self.log = LogConfig()
         self.ssh_tunnel = SSHTunnelConfig()
         self.host_query = HostQueryConfig()
+        self.variable_serial = VariableSerialConfig()
         self.security = SecurityConfig()
         self.load()
 
@@ -320,6 +336,22 @@ class AppConfig:
                 self.security.admin_lock_enabled = _get_bool(sec, "admin_lock_enabled", self.security.admin_lock_enabled)
                 self.security.admin_pin_hash = _get_str(sec, "admin_pin_hash", self.security.admin_pin_hash)
 
+            if "VariableSerial" in parser:
+                sec = parser["VariableSerial"]
+                pm = _get_str(sec, "protocol_mode", self.variable_serial.protocol_mode).upper()
+                if pm in ("VARIABLE_SERIAL", "AUTO", "ASTM"):
+                    self.variable_serial.protocol_mode = pm
+                self.variable_serial.poll_enabled = _get_bool(sec, "poll_enabled", self.variable_serial.poll_enabled)
+                self.variable_serial.poll_interval_seconds = max(1, _get_int(sec, "poll_interval_seconds", self.variable_serial.poll_interval_seconds))
+                self.variable_serial.patient_code_len = max(1, _get_int(sec, "patient_code_len", self.variable_serial.patient_code_len))
+                self.variable_serial.list_type_len = max(0, _get_int(sec, "list_type_len", self.variable_serial.list_type_len))
+                self.variable_serial.sample_type_len = max(0, _get_int(sec, "sample_type_len", self.variable_serial.sample_type_len))
+                self.variable_serial.report_count_len = max(1, _get_int(sec, "report_count_len", self.variable_serial.report_count_len))
+                self.variable_serial.test_code_len = max(1, _get_int(sec, "test_code_len", self.variable_serial.test_code_len))
+                self.variable_serial.result_value_len = max(1, _get_int(sec, "result_value_len", self.variable_serial.result_value_len))
+                self.variable_serial.flag_len = max(0, _get_int(sec, "flag_len", self.variable_serial.flag_len))
+                self.variable_serial.checksum_len = max(0, _get_int(sec, "checksum_len", self.variable_serial.checksum_len))
+
         self._apply_env_overrides()
         self.db.password = decrypt_secret(self.db.password)
         self.ssh_tunnel.ssh_password = decrypt_secret(self.ssh_tunnel.ssh_password)
@@ -328,7 +360,7 @@ class AppConfig:
         """Applies overrides from .env file and OS environment variables."""
         env_map = parse_env_file(self.env_path)
         for k, v in os.environ.items():
-            if k.startswith(("BRIDGE_", "TCP_", "WEB_UI_", "SERIAL_", "DB_", "HOST_QUERY_", "MACHINE_ID")):
+            if k.startswith(("BRIDGE_", "TCP_", "WEB_UI_", "SERIAL_", "DB_", "HOST_QUERY_", "VAR_SERIAL_", "PROTOCOL_MODE", "MACHINE_ID")):
                 env_map[k] = v
 
         if not env_map:
@@ -381,6 +413,12 @@ class AppConfig:
         self.host_query.report_type = (_env_str(("HOST_QUERY_REPORT_TYPE",), self.host_query.report_type).upper()[:1] or self.host_query.report_type)
         self.host_query.no_order_mode = _env_str(("HOST_QUERY_NO_ORDER_MODE",), self.host_query.no_order_mode).upper() or self.host_query.no_order_mode
         self.host_query.use_local_fallback_orders = _env_bool(("HOST_QUERY_LOCAL_FALLBACK",), self.host_query.use_local_fallback_orders)
+
+        pm_env = _env_str(("VAR_SERIAL_PROTOCOL_MODE", "PROTOCOL_MODE"), self.variable_serial.protocol_mode).upper()
+        if pm_env in ("VARIABLE_SERIAL", "AUTO", "ASTM"):
+            self.variable_serial.protocol_mode = pm_env
+        self.variable_serial.poll_enabled = _env_bool(("VAR_SERIAL_POLL_ENABLED",), self.variable_serial.poll_enabled)
+        self.variable_serial.poll_interval_seconds = max(1, _env_int(("VAR_SERIAL_POLL_INTERVAL",), self.variable_serial.poll_interval_seconds))
 
     def save(self):
         """Saves current configuration to the config.ini file."""
@@ -470,6 +508,20 @@ class AppConfig:
             parser.add_section("Security")
         parser.set("Security", "admin_lock_enabled", "true" if self.security.admin_lock_enabled else "false")
         parser.set("Security", "admin_pin_hash", str(self.security.admin_pin_hash))
+
+        if not parser.has_section("VariableSerial"):
+            parser.add_section("VariableSerial")
+        parser.set("VariableSerial", "protocol_mode", str(self.variable_serial.protocol_mode))
+        parser.set("VariableSerial", "poll_enabled", "true" if self.variable_serial.poll_enabled else "false")
+        parser.set("VariableSerial", "poll_interval_seconds", str(self.variable_serial.poll_interval_seconds))
+        parser.set("VariableSerial", "patient_code_len", str(self.variable_serial.patient_code_len))
+        parser.set("VariableSerial", "list_type_len", str(self.variable_serial.list_type_len))
+        parser.set("VariableSerial", "sample_type_len", str(self.variable_serial.sample_type_len))
+        parser.set("VariableSerial", "report_count_len", str(self.variable_serial.report_count_len))
+        parser.set("VariableSerial", "test_code_len", str(self.variable_serial.test_code_len))
+        parser.set("VariableSerial", "result_value_len", str(self.variable_serial.result_value_len))
+        parser.set("VariableSerial", "flag_len", str(self.variable_serial.flag_len))
+        parser.set("VariableSerial", "checksum_len", str(self.variable_serial.checksum_len))
 
         with open(self.config_path, "w", encoding="utf-8") as f:
             parser.write(f)

@@ -3,7 +3,11 @@ Automated Unit Test Suite for Selectra Pro XL - HHIMS Middleware Bridge
 Dialab Autolyser 450 & 250 Integration Bridge - Navy Hospital HHIMS Specification
 """
 
+import json
+import logging
 import unittest
+import urllib.error
+import urllib.request
 import socket
 import time
 import threading
@@ -662,17 +666,17 @@ class TestASTMBidirectionalHostQuery(unittest.TestCase):
         import logging
 
         cfg = AppConfig()
-        db = DatabaseManager(cfg.db, "AL250")
+        db = DatabaseManager(cfg.db, "AL450")
         db.get_mapping = lambda code: MappingRule(
             machine_code="ALPI", lab_id="36", no_decimals=0,
-            linearity_low=5.0, linearity_high=1500.0, machine_id="AL250"
+            linearity_low=5.0, linearity_high=1500.0, machine_id="AL450"
         )
         pushed_calls = []
         db.update_hhims_result = lambda **kw: pushed_calls.append(kw) or True
 
         barcode = f"UT-OVF-{int(time.time()) % 100000}"
         frames = [
-            f"H|\\^&|||AUTOLYSER250^1.0|||||||P|LIS2-A|20261216\r",
+            f"H|\\^&|||AUTOLYSER450^1.0|||||||P|LIS2-A|20261216\r",
             f"O|1|{barcode}||^^^ALPI\r",
             f"R|1|^^^ALPI|999999.900|U/L|53-128|E||F\r",
             "L|1|N\r"
@@ -689,7 +693,7 @@ class TestASTMBidirectionalHostQuery(unittest.TestCase):
     def test_dialab_barcode_trailing_asterisk_and_padding(self):
         parser = ASTMParser()
         session = parser.parse_stream(
-            "H|\\^&|||AUTOLYSER250|||||||P|1\r"
+            "H|\\^&|||AUTOLYSER450|||||||P|1\r"
             "P|1||PHN-261186||PERERA\r"
             "O|1|  261186*  ||^^^GLU\r"
             "R|1|^^^GLU|79.179|mg/dL|70-115|N||F\r"
@@ -701,7 +705,7 @@ class TestASTMBidirectionalHostQuery(unittest.TestCase):
 
     def test_dialab_etb_mid_word_frame_reassembly(self):
         from astm_protocol import build_frame, validate_frame
-        f1 = build_frame(1, "H|\\^&|||AUTOLYSER250\rO|1|261186||^^^ALL\rR|1|^^^AL", is_last=False)
+        f1 = build_frame(1, "H|\\^&|||AUTOLYSER450\rO|1|261186||^^^ALL\rR|1|^^^AL", is_last=False)
         f2 = build_frame(2, "PI|85.527|U/L|53-128|N||F\rR|2|^^^CR", is_last=False)
         f3 = build_frame(3, "EE|1.10|mg/dL|0.67-1.17|N||F\rL|1|N\r", is_last=True)
 
@@ -715,7 +719,7 @@ class TestASTMBidirectionalHostQuery(unittest.TestCase):
         self.assertEqual([r.clean_machine_code for r in session.orders[0].results], ["ALPI", "CREE"])
 
     def test_dialab_navy_bidirectional_host_query(self):
-        from bridge_server import Autolyser250BridgeServer
+        from bridge_server import Autolyser450BridgeServer
         from data_store import LocalDataStore
         from simulator import simulate_host_query_tcp
 
@@ -737,7 +741,7 @@ class TestASTMBidirectionalHostQuery(unittest.TestCase):
             "test_codes": ["GLU", "GOT", "GPT", "CREE", "URE"]
         })
 
-        server = Autolyser250BridgeServer()
+        server = Autolyser450BridgeServer()
         server.config.network.host = "127.0.0.1"
         server.config.network.port = test_port
         server.config.network.timeout = 2.0
@@ -769,7 +773,7 @@ class TestASTMBidirectionalHostQuery(unittest.TestCase):
     def test_navy_hhims_ref_range_and_hims_orders_fallback(self):
         from db_manager import DatabaseManager
         cfg = AppConfig()
-        db = DatabaseManager(cfg.db, "AL250")
+        db = DatabaseManager(cfg.db, "AL450")
         executed = []
 
         class FakeCursor:
@@ -842,16 +846,16 @@ class TestASTMBidirectionalHostQuery(unittest.TestCase):
         import logging
 
         cfg = AppConfig()
-        db = DatabaseManager(cfg.db, "AL250")
+        db = DatabaseManager(cfg.db, "AL450")
         db.get_mapping = lambda code: MappingRule(
             machine_code="GLU", lab_id="80", no_decimals=0,
-            linearity_low=10.0, linearity_high=600.0, machine_id="AL250"
+            linearity_low=10.0, linearity_high=600.0, machine_id="AL450"
         )
         db.update_hhims_result = lambda **kw: False  # Offline / order not yet in HHIMS
 
         barcode = f"UT-PND-{int(time.time()) % 100000}"
         frames = [
-            f"H|\\^&|||AUTOLYSER250^1.0|||||||P|LIS2-A|20261216\r",
+            f"H|\\^&|||AUTOLYSER450^1.0|||||||P|LIS2-A|20261216\r",
             f"O|1|{barcode}||^^^GLU\r",
             f"R|1|^^^GLU|108.4|mg/dL|70-115|N||F\r",
             "L|1|N\r"
@@ -883,7 +887,7 @@ class TestASTMBidirectionalHostQuery(unittest.TestCase):
     def test_proc_updateresults3_1305_cached_skip_and_direct_update(self):
         from db_manager import DatabaseManager
         cfg = AppConfig()
-        db = DatabaseManager(cfg.db, "AL250")
+        db = DatabaseManager(cfg.db, "AL450")
         calls = []
 
         class FakeCursor:
@@ -920,7 +924,7 @@ class TestASTMBidirectionalHostQuery(unittest.TestCase):
     def test_update_hhims_result_short_circuits_on_connection_error(self):
         from db_manager import DatabaseManager
         cfg = AppConfig()
-        db = DatabaseManager(cfg.db, "AL250")
+        db = DatabaseManager(cfg.db, "AL450")
 
         conn_attempts = []
         def _fail_conn():
@@ -940,7 +944,7 @@ class TestASTMBidirectionalHostQuery(unittest.TestCase):
         import db_manager as db_mod
         from db_manager import DatabaseManager
         cfg = AppConfig()
-        db = DatabaseManager(cfg.db, "AL250")
+        db = DatabaseManager(cfg.db, "AL450")
 
         socket_attempts = []
         orig_connect = db_mod.pymysql.connect
@@ -995,10 +999,10 @@ class TestASTMBidirectionalHostQuery(unittest.TestCase):
         self.assertEqual(session.orders[0].results[0].reference_range, "0.000-37.000")
 
         tr = ResultTransformer()
-        got_res = tr.transform(session.orders[0].results[0].raw_value, MappingRule("GOT", "49", 0, 2.0, 600.0, "AL250"), "N")
-        gpt_res = tr.transform(session.orders[0].results[1].raw_value, MappingRule("GPT", "39", 0, 2.0, 600.0, "AL250"), "+")
-        cree_res = tr.transform(session.orders[1].results[0].raw_value, MappingRule("CREE", "71", 2, 0.1, 25.0, "AL250"), "--")
-        ure_res = tr.transform(session.orders[2].results[0].raw_value, MappingRule("URE", "1080", 1, 2.0, 300.0, "AL250"), "N")
+        got_res = tr.transform(session.orders[0].results[0].raw_value, MappingRule("GOT", "49", 0, 2.0, 600.0, "AL450"), "N")
+        gpt_res = tr.transform(session.orders[0].results[1].raw_value, MappingRule("GPT", "39", 0, 2.0, 600.0, "AL450"), "+")
+        cree_res = tr.transform(session.orders[1].results[0].raw_value, MappingRule("CREE", "71", 2, 0.1, 25.0, "AL450"), "--")
+        ure_res = tr.transform(session.orders[2].results[0].raw_value, MappingRule("URE", "1080", 1, 2.0, 300.0, "AL450"), "N")
 
         self.assertTrue(got_res.is_valid and got_res.processed_value == "35")
         self.assertTrue(gpt_res.is_valid and gpt_res.processed_value == "87")
@@ -1010,7 +1014,7 @@ class TestASTMBidirectionalHostQuery(unittest.TestCase):
     def test_glucose_alternate_labids_rbs_125_and_ppbs_128(self):
         from db_manager import DatabaseManager
         cfg = AppConfig()
-        db = DatabaseManager(cfg.db, "AL250")
+        db = DatabaseManager(cfg.db, "AL450")
         attempted_updates = []
 
         class FakeCursor:
@@ -1165,6 +1169,224 @@ class TestASTMBidirectionalHostQuery(unittest.TestCase):
             )
             with urllib.request.urlopen(req_auth, timeout=2) as resp2:
                 self.assertEqual(resp2.status, 200)
+        finally:
+            ADMIN_SESSIONS.revoke_all()
+            srv.shutdown()
+            srv.server_close()
+
+
+class TestDialabVariableSerialProtocol(unittest.TestCase):
+    def test_mod256_checksum_build_validate_and_parse(self):
+        from dialab_variable_protocol import (
+            VariableSerialLayout,
+            build_variable_report_frame,
+            calculate_mod256_checksum,
+            is_variable_serial_frame,
+            parse_variable_report,
+            validate_variable_frame,
+        )
+
+        layout = VariableSerialLayout()
+        frame = build_variable_report_frame(
+            sample_id="261500",
+            results=[("GLU", "105.42"), ("GPT", "650.0"), ("CREE", "0.05"), ("ALPI", "999999")],
+            list_type="R",
+            sample_type="S",
+            layout=layout,
+        )
+        self.assertTrue(frame.startswith(b"\x02") and frame.endswith(b"\x04"))
+        self.assertTrue(is_variable_serial_frame(frame))
+
+        ok, err, payload = validate_variable_frame(frame, layout)
+        self.assertTrue(ok, err)
+        self.assertEqual(len(payload), 20 + 4 * 11)
+        expected_cs = calculate_mod256_checksum(payload, 3).encode("ascii")
+        self.assertEqual(frame[-4:-1], expected_cs)
+
+        parsed = parse_variable_report(payload, layout)
+        self.assertEqual(parsed.header_sender, "AUTOLYSER450_VAR_SERIAL")
+        self.assertEqual(parsed.orders[0].sample_id, "261500")
+        codes = [r.clean_machine_code for r in parsed.orders[0].results]
+        vals = [r.raw_value for r in parsed.orders[0].results]
+        self.assertEqual(codes, ["GLU", "GPT", "CREE", "ALPI"])
+        self.assertEqual(vals, ["105.42", "650.0", "0.05", "999999"])
+        self.assertEqual(parsed.orders[0].results[0].machine_flag, "STAT")
+
+        # Verify canonical Variable Serial -> ASTM H|P|O|R|L conversion round-trips cleanly
+        from dialab_variable_protocol import variable_session_to_astm_records
+        astm_lines = variable_session_to_astm_records(parsed, sender_name="AL450_VAR_TO_ASTM")
+        self.assertTrue(astm_lines[0].startswith("H|\\^&|||AL450_VAR_TO_ASTM"))
+        self.assertEqual(astm_lines[-1], "L|1|N")
+        reparsed = ASTMParser().parse_stream("\r".join(astm_lines))
+        self.assertEqual(reparsed.orders[0].sample_id, "261500")
+        self.assertEqual([r.clean_machine_code for r in reparsed.orders[0].results], ["GLU", "GPT", "CREE", "ALPI"])
+        self.assertEqual([r.raw_value for r in reparsed.orders[0].results], ["105.42", "650.0", "0.05", "999999"])
+
+        # Corrupted payload should fail checksum validation
+        corrupted = bytearray(frame)
+        corrupted[5] = ord("Z")
+        ok_bad, _, _ = validate_variable_frame(bytes(corrupted), layout)
+        self.assertFalse(ok_bad)
+
+    def test_worklist_frame_and_mock_serial_poll_and_retry(self):
+        from bridge_server import SelectraSerialListener
+        from config import AppConfig
+        from astm_parser import ASTMParser
+        from data_store import LocalDataStore
+        from db_manager import DatabaseManager
+        from dialab_variable_protocol import (
+            ACK, EOT, NAK, STX,
+            build_variable_report_frame,
+            build_variable_worklist_frame,
+            validate_variable_frame,
+        )
+        from transformer import ResultTransformer
+
+        wf = build_variable_worklist_frame("261777", ["GLU", "GOT", "CREE"], list_type="T", sample_type="S")
+        ok_wf, err_wf, wf_payload = validate_variable_frame(wf)
+        self.assertTrue(ok_wf, err_wf)
+        self.assertTrue(wf_payload.decode("ascii").startswith("261777         TS003GLU GOT CREE"))
+
+        class MockSerialPort:
+            def __init__(self, rx_queue):
+                self.is_open = True
+                self.written = bytearray()
+                self._rx = bytearray(rx_queue)
+
+            def write(self, data):
+                self.written.extend(data)
+
+            def flush(self):
+                pass
+
+            def read(self, n=1):
+                out = bytes(self._rx[:n])
+                del self._rx[:n]
+                return out
+
+        cfg = AppConfig()
+        db = DatabaseManager(cfg.db, "AL450")
+        db._get_connection = lambda: (_ for _ in ()).throw(RuntimeError("offline_test"))
+        listener = SelectraSerialListener(cfg, db, ResultTransformer(), ASTMParser(), logging.getLogger("test_var"))
+
+        # 1. Idle poll -> NAK
+        mock_idle = MockSerialPort(ACK + NAK)
+        res_idle = listener.poll_variable_serial("R", ser_override=mock_idle)
+        self.assertTrue(res_idle["success"])
+        self.assertEqual(res_idle["status"], "NO_DATA")
+        self.assertEqual(bytes(mock_idle.written), STX + b"R")
+
+        # 2. First frame corrupt -> listener sends NAK & retries with 'L', second frame valid -> ACK + EOT
+        good_frame = build_variable_report_frame("QA-POLL-250", [("GLU", "105.42")])
+        bad_frame = bytearray(good_frame)
+        bad_frame[2] = ord("X")
+        mock_retry = MockSerialPort(ACK + bytes(bad_frame) + ACK + good_frame)
+        res_retry = listener.poll_variable_serial("R", ser_override=mock_retry)
+        self.assertTrue(res_retry["success"], res_retry)
+        self.assertEqual(res_retry["status"], "INGESTED")
+        self.assertEqual(res_retry["command"], "L")
+        self.assertIn(NAK + STX + b"L", bytes(mock_retry.written))
+        self.assertTrue(bytes(mock_retry.written).endswith(ACK + EOT))
+
+        rows = LocalDataStore().get_results(limit=10, search="QA-POLL-250")
+        self.assertTrue(any(r["machine_code"] == "GLU" and str(r["test_value"]) == "105" for r in rows))
+
+        # 3. Push worklist order over serial
+        mock_push = MockSerialPort(ACK + ACK)
+        res_push = listener.push_variable_worklist_order("261777", ["GLU", "GOT"], ser_override=mock_push)
+        self.assertTrue(res_push["success"] and res_push["transmitted"])
+        self.assertEqual(res_push["status"], "ACK")
+
+    def test_tcp_variable_serial_and_config_api(self):
+        from bridge_server import SelectraBridgeServer
+        from data_store import LocalDataStore
+        from dialab_variable_protocol import ACK, NAK, build_variable_report_frame
+        from security import DEFAULT_ADMIN_PIN
+        from web_server import ADMIN_SESSIONS, BridgeAPIHandler, QuietThreadingHTTPServer
+
+        temp_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        temp_sock.bind(("127.0.0.1", 0))
+        test_port = temp_sock.getsockname()[1]
+        temp_sock.close()
+
+        server = SelectraBridgeServer()
+        server.config.network.host = "127.0.0.1"
+        server.config.network.port = test_port
+        server.config.serial.enabled = False
+        server.config.variable_serial.protocol_mode = "VARIABLE_SERIAL"
+        server.db.test_connection = lambda: False
+        server.db.load_mappings = lambda force=False: {}
+        server.db._get_connection = lambda: (_ for _ in ()).throw(RuntimeError("offline_test"))
+
+        t = threading.Thread(target=server.start, daemon=True)
+        t.start()
+        for _ in range(30):
+            if server.server_sock:
+                break
+            time.sleep(0.05)
+
+        try:
+            frame = build_variable_report_frame("TCP-VAR-250", [("ALB", "3.085"), ("ALPI", "999999")])
+            with socket.create_connection(("127.0.0.1", test_port), timeout=5) as s:
+                s.sendall(frame)
+                self.assertEqual(s.recv(16), ACK)
+                # Corrupted frame gets NAK
+                bad = bytearray(frame)
+                bad[3] = ord("!")
+                s.sendall(bytes(bad))
+                self.assertEqual(s.recv(16), NAK)
+            time.sleep(0.3)
+            rows = LocalDataStore().get_results(limit=20, search="TCP-VAR-250")
+            rmap = {r["machine_code"]: r for r in rows}
+            self.assertEqual(str(rmap["ALB"]["test_value"]), "3.1")
+            self.assertEqual(rmap["ALPI"]["status"], "QUARANTINED")
+        finally:
+            server.stop()
+
+        # Verify HTTP /api/config/variable-serial PIN gate & /api/variable-serial/push-order preview
+        ADMIN_SESSIONS.revoke_all()
+        srv = QuietThreadingHTTPServer(("127.0.0.1", 0), BridgeAPIHandler)
+        wport = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            req_unauth = urllib.request.Request(
+                f"http://127.0.0.1:{wport}/api/config/variable-serial",
+                data=json.dumps({"protocol_mode": "AUTO"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req_unauth, timeout=2)
+            self.assertEqual(ctx.exception.code, 401)
+
+            req_unlock = urllib.request.Request(
+                f"http://127.0.0.1:{wport}/api/auth/unlock",
+                data=json.dumps({"pin": DEFAULT_ADMIN_PIN}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req_unlock, timeout=2) as r:
+                tok = json.loads(r.read().decode("utf-8"))["token"]
+
+            req_save = urllib.request.Request(
+                f"http://127.0.0.1:{wport}/api/config/variable-serial",
+                data=json.dumps({"protocol_mode": "VARIABLE_SERIAL", "poll_enabled": True, "poll_interval_seconds": 5}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "X-Admin-Token": tok},
+                method="POST",
+            )
+            with urllib.request.urlopen(req_save, timeout=2) as r2:
+                self.assertEqual(r2.status, 200)
+
+            req_ord = urllib.request.Request(
+                f"http://127.0.0.1:{wport}/api/variable-serial/push-order",
+                data=json.dumps({"sample_id": "261888", "test_codes": ["GLU", "GOT"]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req_ord, timeout=2) as r3:
+                od = json.loads(r3.read().decode("utf-8"))
+                self.assertEqual(r3.status, 200)
+                self.assertTrue(od["frame_ascii"].startswith("261888         TS002GLU GOT "))
         finally:
             ADMIN_SESSIONS.revoke_all()
             srv.shutdown()

@@ -14,6 +14,7 @@ import serial
 from astm_protocol import (
     ENQ, ACK, NAK, EOT, STX, ETX, ETB, CR, LF, CRLF, build_frame, validate_frame
 )
+from dialab_variable_protocol import build_variable_report_frame, VariableSerialLayout
 
 logger = logging.getLogger("simulator")
 
@@ -443,6 +444,44 @@ def simulate_host_query_serial(
                 ser.close()
             except Exception:
                 pass
+
+
+def simulate_variable_serial_tcp(
+    host: str = "127.0.0.1",
+    port: int = 5001,
+    sample_order_id: str = "261500",
+    list_type: str = "T",
+    sample_type: str = "S",
+) -> Dict[str, Any]:
+    """
+    Simulates a Dialab Autolyser 450 Variable Serial fixed-width report transmission
+    (<STX> + 15/1/1/3/N*(4+7) + Mod-256 Checksum + <EOT>) over TCP.
+    """
+    frame = build_variable_report_frame(
+        sample_id=sample_order_id,
+        results=[
+            ("GLU", "105.42"),
+            ("GPT", "650.0"),
+            ("CREE", "0.05"),
+            ("ALPI", "999999"),
+            ("XYZ1", "99.9"),
+        ],
+        list_type=list_type,
+        sample_type=sample_type,
+        layout=VariableSerialLayout(),
+    )
+    logger.info(f"Sending Dialab Variable Serial frame ({len(frame)} bytes) to {host}:{port}...")
+    with socket.create_connection((host, port), timeout=5) as sock:
+        sock.sendall(frame)
+        ack = sock.recv(16)
+    return {
+        "success": ack == ACK,
+        "ack_received": ack == ACK,
+        "ack_hex": ack.hex(),
+        "frame_length": len(frame),
+        "frame_preview": frame[1:-1].decode("latin1", errors="replace"),
+        "sample_id": sample_order_id,
+    }
 
 
 if __name__ == "__main__":

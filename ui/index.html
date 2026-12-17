@@ -20,7 +20,7 @@
         <div class="brand-subtitle">
           <span>Navy Hospital HHIMS Integration</span>
           <span style="color: var(--text-muted)">•</span>
-          <span style="color: var(--accent-blue)">ASTM E1381/E1394 Engine</span>
+          <span style="color: var(--accent-blue)">AUTO Engine (ASTM + Variable Serial)</span>
           <span style="color: var(--text-muted)">•</span>
           <span style="color: var(--accent-emerald); font-weight: 700;">DU Works</span>
         </div>
@@ -29,6 +29,9 @@
 
 
     <div class="status-pills">
+      <div class="pill" title="Active Analyzer Protocol (Zero-Touch Auto Detect)">
+        <span>Protocol: <strong id="header-protocol-mode" style="color: var(--accent-amber);">AUTO</strong></span>
+      </div>
       <div class="pill" title="RS-232 Serial COM Port">
         <span class="dot online pulse" id="header-serial-dot"></span>
         <span>COM: <strong id="header-serial-port" style="color: var(--accent-cyan);">COM2</strong> (<span id="header-serial-baud">9600</span>)</span>
@@ -756,9 +759,12 @@
             <input type="text" id="sim-crsl" class="form-input" value="1.10" style="width: 100%; margin-top: 0.25rem;">
           </div>
 
-          <div style="grid-column: 1 / -1; margin-top: 1rem;">
+          <div style="grid-column: 1 / -1; margin-top: 1rem; display: flex; flex-wrap: wrap; gap: 0.75rem;">
             <button type="submit" class="btn btn-primary" style="padding: 0.75rem 1.5rem;">
               🚀 Transmit ASTM Stream to Bridge
+            </button>
+            <button type="button" class="btn btn-success" onclick="app.simulateVariableSerial()" style="padding: 0.75rem 1.5rem;">
+              📡 Simulate Variable Serial (Auto-Convert to ASTM)
             </button>
           </div>
         </form>
@@ -966,6 +972,57 @@
           </div>
         </div>
 
+      </div>
+
+      <!-- Auto-Protocol & Variable Serial Compatibility Panel -->
+      <div class="glass-panel" style="margin-top: 1.5rem;">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">📟 Auto-Protocol &amp; Variable Serial Converter (Zero-Touch)</h2>
+            <p style="font-size: 0.825rem; color: var(--text-secondary);">
+              Automatically detects ASTM E1381/E1394 or fixed-width Variable Serial (STX/EOT Mod-256) and converts to canonical ASTM without operator clicks.
+            </p>
+          </div>
+          <span class="badge badge-normal">AUTO Zero-Touch</span>
+        </div>
+
+        <form id="var-serial-form" onsubmit="app.saveVariableSerialSettings(event)" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.85rem; align-items: end;">
+          <div>
+            <label style="font-size: 0.75rem; color: var(--text-secondary);">Protocol Mode</label>
+            <select id="vs-protocol-mode" class="form-select" style="width: 100%;">
+              <option value="AUTO" selected>AUTO (Zero-Touch ASTM + Variable Serial)</option>
+              <option value="ASTM">ASTM (E1381/E1394 Only)</option>
+              <option value="VARIABLE_SERIAL">VARIABLE_SERIAL (Fixed-Width Only)</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size: 0.75rem; color: var(--text-secondary);">Auto Poll Interval (sec)</label>
+            <input type="number" id="vs-poll-interval" class="form-input" value="5" min="1" max="120" style="width: 100%;">
+          </div>
+          <div>
+            <label style="font-size: 0.75rem; color: var(--text-secondary);">Patient Code Len</label>
+            <input type="number" id="vs-patient-len" class="form-input" value="15" min="1" max="40" style="width: 100%;">
+          </div>
+          <div>
+            <label style="font-size: 0.75rem; color: var(--text-secondary);">Test Code Len</label>
+            <input type="number" id="vs-code-len" class="form-input" value="4" min="1" max="16" style="width: 100%;">
+          </div>
+          <div>
+            <label style="font-size: 0.75rem; color: var(--text-secondary);">Result Value Len</label>
+            <input type="number" id="vs-val-len" class="form-input" value="7" min="1" max="20" style="width: 100%;">
+          </div>
+          <div>
+            <label style="font-size: 0.75rem; color: var(--text-secondary);">Mod-256 Checksum Len</label>
+            <input type="number" id="vs-cs-len" class="form-input" value="3" min="0" max="4" style="width: 100%;">
+          </div>
+          <div style="display: flex; align-items: center; gap: 0.5rem; padding-bottom: 0.45rem;">
+            <input type="checkbox" id="vs-poll-enabled" style="width: 16px; height: 16px;">
+            <label for="vs-poll-enabled" style="font-size: 0.8rem; color: var(--text-secondary); cursor: pointer;">Auto-Poll COM (R)</label>
+          </div>
+          <div>
+            <button type="submit" class="btn btn-primary" style="width: 100%;">💾 Save Protocol Settings</button>
+          </div>
+        </form>
       </div>
 
       <!-- Admin Security Panel -->

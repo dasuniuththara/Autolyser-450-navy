@@ -150,7 +150,7 @@ class App {
     } catch (e) {}
     this.adminToken = '';
     this.adminUnlocked = false;
-    sessionStorage.removeItem('al250_admin_token');
+    sessionStorage.removeItem('al450_admin_token');
     this.updateAdminBadge(true);
     this.showToast('Administrator session locked', 'info');
   }
@@ -308,6 +308,11 @@ class App {
         else if (!isSerial && isTcp) quickModeSelect.value = 'TCP';
       }
 
+
+      if (data.protocol_mode) {
+        const pmEl = document.getElementById('header-protocol-mode');
+        if (pmEl) pmEl.textContent = data.protocol_mode;
+      }
 
       if (data.db_status) {
         document.getElementById('header-db-status').textContent = `MySQL: ${data.db_status}`;
@@ -845,6 +850,23 @@ class App {
         if (hqExcl) hqExcl.checked = !!hq.exclude_completed_items;
         if (hqLocal) hqLocal.checked = hq.use_local_fallback_orders !== false;
       }
+      if (data.variable_serial) {
+        const vs = data.variable_serial;
+        const elMode = document.getElementById('vs-protocol-mode');
+        const elInt = document.getElementById('vs-poll-interval');
+        const elPat = document.getElementById('vs-patient-len');
+        const elCode = document.getElementById('vs-code-len');
+        const elVal = document.getElementById('vs-val-len');
+        const elCs = document.getElementById('vs-cs-len');
+        const elEn = document.getElementById('vs-poll-enabled');
+        if (elMode) elMode.value = vs.protocol_mode || 'VARIABLE_SERIAL';
+        if (elInt) elInt.value = vs.poll_interval_seconds ?? 5;
+        if (elPat) elPat.value = vs.patient_code_len ?? 15;
+        if (elCode) elCode.value = vs.test_code_len ?? 4;
+        if (elVal) elVal.value = vs.result_value_len ?? 7;
+        if (elCs) elCs.value = vs.checksum_len ?? 3;
+        if (elEn) elEn.checked = vs.poll_enabled !== false;
+      }
     } catch (e) {
       console.error('Failed to load all config:', e);
     }
@@ -1047,6 +1069,77 @@ class App {
     if (uEl) uEl.value = 'lab_analyzer';
     if (nEl) nEl.value = dbName;
     this.showToast(`Loaded Navy HHIMS preset (${host} / ${dbName}) — click Save Database Settings to persist.`, 'info');
+  }
+
+  async simulateVariableSerial() {
+    const barcode = document.getElementById('sim-barcode')?.value.trim() || '261500';
+    this.showToast(`Sending Variable Serial (STX/EOT Mod-256) frame for '${barcode}'...`, 'info');
+    try {
+      const res = await fetch('/api/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ protocol: 'variable_serial', barcode: barcode })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        this.showToast(data.message || 'Variable Serial transmission processed!', 'success');
+        this.switchTab('dashboard');
+        this.refreshAll();
+      } else {
+        this.showToast(data.error || data.message || 'Variable Serial simulation failed', 'error');
+      }
+    } catch (e) {
+      this.showToast('Variable Serial simulation network error', 'error');
+    }
+  }
+
+  async triggerVariablePoll(cmd) {
+    const out = document.getElementById('var-poll-output');
+    if (out) out.textContent = `Polling analyzer with command '${cmd}'...`;
+    try {
+      const res = await fetch('/api/variable-serial/poll', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: cmd })
+      });
+      const data = await res.json();
+      if (out) out.textContent = `[${data.status || res.status}] ${data.message || ''}`;
+      this.showToast(data.message || `Poll '${cmd}' completed`, data.success ? 'success' : 'info');
+      if (data.status === 'INGESTED') this.refreshAll();
+    } catch (e) {
+      if (out) out.textContent = `Poll error: ${e.message}`;
+      this.showToast('Poll request failed', 'error');
+    }
+  }
+
+  async saveVariableSerialSettings(event) {
+    event.preventDefault();
+    const payload = {
+      protocol_mode: document.getElementById('vs-protocol-mode')?.value || 'VARIABLE_SERIAL',
+      poll_enabled: !!document.getElementById('vs-poll-enabled')?.checked,
+      poll_interval_seconds: parseInt(document.getElementById('vs-poll-interval')?.value) || 5,
+      patient_code_len: parseInt(document.getElementById('vs-patient-len')?.value) || 15,
+      test_code_len: parseInt(document.getElementById('vs-code-len')?.value) || 4,
+      result_value_len: parseInt(document.getElementById('vs-val-len')?.value) || 7,
+      checksum_len: parseInt(document.getElementById('vs-cs-len')?.value) ?? 3
+    };
+    this.showToast('Saving Variable Serial protocol settings...', 'info');
+    try {
+      const res = await this.adminFetch('/api/config/variable-serial', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (res.ok) {
+        this.showToast(data.message || 'Variable Serial settings saved!', 'success');
+        this.loadStatus();
+      } else {
+        this.showToast(data.error || 'Failed to save Variable Serial settings', 'error');
+      }
+    } catch (e) {
+      this.showToast('Network error saving Variable Serial config', 'error');
+    }
   }
 
   async handleCustomSim(event) {

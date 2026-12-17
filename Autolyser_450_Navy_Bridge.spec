@@ -9,7 +9,7 @@ a = Analysis(
     hiddenimports=[
         'serial', 'serial.tools', 'serial.tools.list_ports',
         'pymysql', 'sqlite3', 'configparser',
-        'astm_protocol', 'astm_parser', 'db_manager', 'data_store',
+        'astm_protocol', 'astm_parser', 'dialab_variable_protocol', 'db_manager', 'data_store',
         'bridge_server', 'web_server', 'simulator', 'transformer',
         'sync_worker', 'config', 'security'
     ],

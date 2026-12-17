@@ -11,7 +11,7 @@ import socket
 import logging
 import threading
 from logging.handlers import RotatingFileHandler
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Tuple
 
 import serial
 import serial.tools.list_ports
@@ -24,6 +24,15 @@ from astm_protocol import (
     validate_frame
 )
 from astm_parser import ASTMParser, ASTMSessionData
+from dialab_variable_protocol import (
+    VariableSerialLayout,
+    build_variable_command_frame,
+    build_variable_worklist_frame,
+    is_variable_serial_frame,
+    parse_variable_report,
+    validate_variable_frame,
+    variable_session_to_astm_records,
+)
 from transformer import ResultTransformer, MappingRule
 from db_manager import DatabaseManager
 
@@ -82,6 +91,64 @@ def setup_logger(config: AppConfig) -> logging.Logger:
     return logger
 
 
+def _get_variable_layout(config: AppConfig) -> VariableSerialLayout:
+    vs = getattr(config, "variable_serial", None)
+    if not vs:
+        return VariableSerialLayout()
+    return VariableSerialLayout(
+        patient_code_len=int(getattr(vs, "patient_code_len", 15)),
+        list_type_len=int(getattr(vs, "list_type_len", 1)),
+        sample_type_len=int(getattr(vs, "sample_type_len", 1)),
+        report_count_len=int(getattr(vs, "report_count_len", 3)),
+        test_code_len=int(getattr(vs, "test_code_len", 4)),
+        result_value_len=int(getattr(vs, "result_value_len", 7)),
+        flag_len=int(getattr(vs, "flag_len", 0)),
+        checksum_len=int(getattr(vs, "checksum_len", 3)),
+    )
+
+
+def process_variable_frame(
+    frame_bytes: bytes,
+    config: AppConfig,
+    db: DatabaseManager,
+    transformer: ResultTransformer,
+    logger: logging.Logger,
+    source_channel: str,
+    client_ip: str = "",
+) -> Tuple[bool, str, int]:
+    """
+    Validates, logs, parses, and ingests a Dialab Variable Serial STX...EOT frame.
+    Returns (is_valid, status_detail, order_count).
+    """
+    layout = _get_variable_layout(config)
+    store = LocalDataStore()
+    is_valid, err_msg, payload_bytes = validate_variable_frame(frame_bytes, layout)
+    decoded_var = payload_bytes.decode("latin1", errors="replace") if payload_bytes else ""
+    if not is_valid:
+        logger.warning(f"[{source_channel}] Variable Serial frame invalid: {err_msg}")
+        store.log_astm_event("IN", "FRAME_CORRUPT", err_msg, checksum_status="ERROR", client_ip=client_ip)
+        return False, err_msg, 0
+
+    store.log_astm_event("IN", "VAR_SERIAL_FRAME", decoded_var.strip(), checksum_status="OK", client_ip=client_ip)
+    session_data = parse_variable_report(payload_bytes, layout)
+    astm_records = variable_session_to_astm_records(
+        session_data, sender_name=f"{config.analyzer.machine_id}_VAR_TO_ASTM"
+    )
+    astm_stream_text = "\r".join(astm_records)
+    store.log_astm_event("IN", "VAR_TO_ASTM", astm_stream_text, checksum_status="OK", client_ip=client_ip)
+    process_parsed_session(
+        session_data=session_data,
+        raw_preview_str=astm_stream_text[:300],
+        config=config,
+        db=db,
+        transformer=transformer,
+        logger=logger,
+        source_channel=source_channel,
+    )
+    res_count = sum(len(o.results) for o in session_data.orders)
+    return True, f"Processed {res_count} result(s) for {session_data.orders[0].sample_id if session_data.orders else 'UNKNOWN'}", res_count
+
+
 def process_astm_session_content(
     session_raw_content: List[str],
     config: AppConfig,
@@ -104,9 +171,34 @@ def process_astm_session_content(
 
     # Parse ASTM Records
     session_data: ASTMSessionData = parser.parse_stream(combined_text)
+    process_parsed_session(
+        session_data=session_data,
+        raw_preview_str=combined_text[:300],
+        config=config,
+        db=db,
+        transformer=transformer,
+        logger=logger,
+        source_channel=source_channel,
+    )
+
+
+def process_parsed_session(
+    session_data: ASTMSessionData,
+    raw_preview_str: str,
+    config: AppConfig,
+    db: DatabaseManager,
+    transformer: ResultTransformer,
+    logger: logging.Logger,
+    source_channel: str = "SERIAL"
+):
+    """
+    Processes parsed analyzer orders (from ASTM E1394 or Dialab Variable Serial Protocol)
+    through mapping resolution, rounding, linearity, quarantine, SQLite caching, and HHIMS sync.
+    """
+    combined_text = raw_preview_str or ""
 
     if not session_data.orders:
-        logger.debug(f"[{source_channel}] No order/specimen records found in ASTM stream (logged to traffic history).")
+        logger.debug(f"[{source_channel}] No order/specimen records found in stream (logged to traffic history).")
         return
 
     store = LocalDataStore()
@@ -368,11 +460,36 @@ class SelectraSessionHandler:
                         self.session_raw_content.clear()
                         continue
 
-                    # 3. ASTM Standard Enveloped Frame with STX
+                    # 3. STX-framed Packet: Dialab Variable Serial (STX...EOT Mod-256) or ASTM E1381/E1394 (STX...ETX/ETB)
                     if self.buffer[0:1] == STX:
-                        # Find end of frame: search for ETX or ETB or CRLF/CR/LF
                         etx_pos = self.buffer.find(ETX)
                         etb_pos = self.buffer.find(ETB)
+                        eot_pos = self.buffer.find(EOT, 1)
+
+                        # Handle Dialab Autolyser 450 Variable Serial fixed-width frame (STX...EOT without ETX/ETB)
+                        if etx_pos == -1 and etb_pos == -1 and eot_pos != -1 and is_variable_serial_frame(bytes(self.buffer[: eot_pos + 1])):
+                            var_frame = bytes(self.buffer[: eot_pos + 1])
+                            del self.buffer[: eot_pos + 1]
+                            is_valid, _, _ = process_variable_frame(
+                                frame_bytes=var_frame,
+                                config=self.config,
+                                db=self.db,
+                                transformer=self.transformer,
+                                logger=self.logger,
+                                source_channel=f"TCP {self.addr[0]} VAR_SERIAL",
+                                client_ip=self.addr[0],
+                            )
+                            try:
+                                reply = ACK if is_valid else NAK
+                                tag = "ACK" if is_valid else "NAK"
+                                self.sock.sendall(reply)
+                                store.log_astm_event("OUT", tag, f"<{tag}>", client_ip=self.addr[0])
+                            except Exception:
+                                pass
+                            in_session = False
+                            continue
+
+                        # Find end of ASTM frame: search for ETX or ETB or CRLF/CR/LF
                         end_delimiter_pos = -1
                         if etx_pos != -1 and etb_pos != -1:
                             end_delimiter_pos = min(etx_pos, etb_pos)
@@ -806,6 +923,9 @@ class SelectraSerialListener:
         self.status = "INITIALIZING"
         self.status_detail = ""
         self.active_port_name = config.serial.port
+        self._serial_io_lock = threading.Lock()
+        self.last_poll_time = time.time()
+        self.last_poll_status = "IDLE"
 
     def find_target_port(self) -> Optional[str]:
         """Resolves target port or auto-detects connected serial device."""
@@ -899,9 +1019,10 @@ class SelectraSerialListener:
 
                 while self.is_running and self.ser and self.ser.is_open:
                     try:
-                        waiting = self.ser.in_waiting
-                        read_len = max(waiting, 1)
-                        data = self.ser.read(read_len)
+                        with self._serial_io_lock:
+                            waiting = self.ser.in_waiting
+                            read_len = max(waiting, 1)
+                            data = self.ser.read(read_len)
                     except Exception as e:
                         self.logger.warning(f"[SERIAL] Read error on {target_port}: {e}")
                         store.log_connectivity_event("SERIAL", "ERROR", "WARNING", f"Read error on port {target_port}: {e}", client_info=target_port)
@@ -914,8 +1035,20 @@ class SelectraSerialListener:
                             self.session_raw_content.clear()
                             in_session = False
                             last_terminator_time = 0.0
+                        else:
+                            vs_cfg = getattr(self.config, "variable_serial", None)
+                            if (
+                                vs_cfg
+                                and not in_session
+                                and not self.buffer
+                                and getattr(vs_cfg, "protocol_mode", "VARIABLE_SERIAL") in ("VARIABLE_SERIAL", "AUTO")
+                                and getattr(vs_cfg, "poll_enabled", True)
+                                and (time.time() - self.last_poll_time >= max(1, int(getattr(vs_cfg, "poll_interval_seconds", 5))))
+                            ):
+                                self.poll_variable_serial("R")
                         continue
 
+                    self.last_poll_time = time.time()
                     self.buffer.extend(data)
 
                     # Process buffer stream
@@ -959,10 +1092,32 @@ class SelectraSerialListener:
                             self.session_raw_content.clear()
                             continue
 
-                        # 3. Data Frame: Starts with <STX>
+                        # 3. Data Frame: Starts with <STX> (Dialab Variable Serial STX...EOT or ASTM STX...ETX/ETB)
                         if self.buffer[0:1] == STX:
                             etx_pos = self.buffer.find(ETX)
                             etb_pos = self.buffer.find(ETB)
+                            eot_pos = self.buffer.find(EOT, 1)
+                            if etx_pos == -1 and etb_pos == -1 and eot_pos != -1 and is_variable_serial_frame(bytes(self.buffer[: eot_pos + 1])):
+                                var_frame = bytes(self.buffer[: eot_pos + 1])
+                                del self.buffer[: eot_pos + 1]
+                                is_valid, _, _ = process_variable_frame(
+                                    frame_bytes=var_frame,
+                                    config=self.config,
+                                    db=self.db,
+                                    transformer=self.transformer,
+                                    logger=self.logger,
+                                    source_channel=f"SERIAL {target_port} VAR_SERIAL",
+                                    client_ip=target_port,
+                                )
+                                store = LocalDataStore()
+                                reply = ACK if is_valid else NAK
+                                tag = "ACK" if is_valid else "NAK"
+                                time.sleep(0.01)
+                                self.ser.write(reply)
+                                self.ser.flush()
+                                store.log_astm_event("OUT", tag, f"<{tag}>", client_ip=target_port)
+                                in_session = False
+                                continue
                             end_delimiter_pos = -1
                             if etx_pos != -1 and etb_pos != -1:
                                 end_delimiter_pos = min(etx_pos, etb_pos)
@@ -1321,6 +1476,225 @@ class SelectraSerialListener:
                 "raw_response": "\n".join(sent_previews)
             })
             store.log_connectivity_event("SERIAL", "WORKLIST_ERROR", "ERROR", f"Error sending worklist: {q_err}", client_info=port_name)
+
+    def poll_variable_serial(self, command: str = "R", ser_override: Any = None) -> Dict[str, Any]:
+        """
+        Executes Host-Initiated Dialab Autolyser 450 Variable Serial poll over RS-232:
+          1. Send <STX> (0x02), await <ACK> (0x06)
+          2. Send command byte ('R' next, 'L' last, or 'A' all/first)
+          3. Read <NAK> (no reports) OR <STX>...<checksum><EOT> report frame
+          4. Validate Mod-256 checksum -> <ACK> + <EOT> (or <NAK> + 'L' retry once)
+        """
+        self.last_poll_time = time.time()
+        cmd = str(command or "R").strip().upper()
+        try:
+            cmd_bytes = build_variable_command_frame(cmd)
+        except ValueError as ve:
+            return {"success": False, "status": "INVALID_COMMAND", "message": str(ve)}
+
+        ser_obj = ser_override or self.ser
+        port_name = self.active_port_name or self.config.serial.port
+        if not ser_obj or (hasattr(ser_obj, "is_open") and not ser_obj.is_open):
+            self.last_poll_status = "PORT_OFFLINE"
+            return {
+                "success": False,
+                "status": "PORT_OFFLINE",
+                "command": cmd,
+                "port": port_name,
+                "message": f"Serial COM port ({port_name}) is not connected.",
+            }
+
+        store = LocalDataStore()
+        with self._serial_io_lock:
+            for attempt in range(2):
+                active_cmd = cmd if attempt == 0 else "L"
+                active_cmd_bytes = cmd_bytes if attempt == 0 else b"L"
+                try:
+                    ser_obj.write(STX)
+                    ser_obj.flush()
+                    store.log_astm_event("OUT", "VAR_STX", "<STX>", client_ip=port_name)
+
+                    ack_byte = ser_obj.read(1)
+                    if ack_byte == NAK:
+                        self.last_poll_status = "NO_DATA"
+                        store.log_astm_event("IN", "NAK", "<NAK>", client_ip=port_name)
+                        return {
+                            "success": True,
+                            "status": "NO_DATA",
+                            "command": active_cmd,
+                            "port": port_name,
+                            "message": "Analyzer replied <NAK> to STX (no pending reports).",
+                        }
+                    if ack_byte != ACK:
+                        self.last_poll_status = "HANDSHAKE_TIMEOUT"
+                        return {
+                            "success": False,
+                            "status": "HANDSHAKE_TIMEOUT",
+                            "command": active_cmd,
+                            "port": port_name,
+                            "message": f"Analyzer did not reply <ACK> to <STX> (got {ack_byte!r}).",
+                        }
+
+                    ser_obj.write(active_cmd_bytes)
+                    ser_obj.flush()
+                    store.log_astm_event("OUT", "VAR_CMD", active_cmd, client_ip=port_name)
+
+                    # Read response bytes until EOT or first NAK
+                    rx_buf = bytearray()
+                    deadline = time.time() + 4.0
+                    while time.time() < deadline:
+                        chunk = ser_obj.read(1)
+                        if not chunk:
+                            if rx_buf and EOT in rx_buf:
+                                break
+                            continue
+                        if not rx_buf and chunk == NAK:
+                            rx_buf.extend(chunk)
+                            break
+                        rx_buf.extend(chunk)
+                        if EOT in rx_buf:
+                            break
+
+                    if bytes(rx_buf) == NAK or not rx_buf:
+                        self.last_poll_status = "NO_DATA"
+                        if rx_buf:
+                            store.log_astm_event("IN", "NAK", "<NAK>", client_ip=port_name)
+                        return {
+                            "success": True,
+                            "status": "NO_DATA",
+                            "command": active_cmd,
+                            "port": port_name,
+                            "message": f"No pending reports on Dialab Autolyser 450 (cmd='{active_cmd}').",
+                        }
+
+                    is_valid, detail, count = process_variable_frame(
+                        frame_bytes=bytes(rx_buf),
+                        config=self.config,
+                        db=self.db,
+                        transformer=self.transformer,
+                        logger=self.logger,
+                        source_channel=f"SERIAL {port_name} VAR_POLL({active_cmd})",
+                        client_ip=port_name,
+                    )
+                    if is_valid:
+                        ser_obj.write(ACK + EOT)
+                        ser_obj.flush()
+                        store.log_astm_event("OUT", "ACK", "<ACK><EOT>", client_ip=port_name)
+                        self.last_poll_status = "INGESTED"
+                        return {
+                            "success": True,
+                            "status": "INGESTED",
+                            "command": active_cmd,
+                            "port": port_name,
+                            "results_count": count,
+                            "message": detail,
+                        }
+
+                    ser_obj.write(NAK)
+                    ser_obj.flush()
+                    store.log_astm_event("OUT", "NAK", "<NAK>", client_ip=port_name)
+                    if attempt == 0:
+                        self.logger.warning(f"[SERIAL {port_name}] Variable Serial checksum failed; retrying with 'L' (last report)...")
+                        continue
+                    self.last_poll_status = "CHECKSUM_ERROR"
+                    return {
+                        "success": False,
+                        "status": "CHECKSUM_ERROR",
+                        "command": active_cmd,
+                        "port": port_name,
+                        "message": detail,
+                    }
+                except Exception as pe:
+                    self.last_poll_status = "ERROR"
+                    return {
+                        "success": False,
+                        "status": "ERROR",
+                        "command": active_cmd,
+                        "port": port_name,
+                        "message": f"Poll error on {port_name}: {pe}",
+                    }
+        return {"success": False, "status": "UNKNOWN", "message": "Poll did not complete."}
+
+    def push_variable_worklist_order(
+        self,
+        sample_id: str,
+        test_codes: List[str],
+        list_type: str = "T",
+        sample_type: str = "S",
+        ser_override: Any = None,
+    ) -> Dict[str, Any]:
+        """
+        Builds and optionally transmits a fixed-width Dialab Autolyser 450 patient order frame.
+        Returns frame preview even when COM port is offline.
+        """
+        layout = _get_variable_layout(self.config)
+        frame = build_variable_worklist_frame(
+            sample_id=sample_id,
+            test_codes=test_codes,
+            list_type=list_type,
+            sample_type=sample_type,
+            layout=layout,
+        )
+        preview = frame[1:-1].decode("latin1", errors="replace")
+        hex_str = frame.hex(" ")
+
+        ser_obj = ser_override or self.ser
+        port_name = self.active_port_name or self.config.serial.port
+        if not ser_obj or (hasattr(ser_obj, "is_open") and not ser_obj.is_open):
+            return {
+                "success": True,
+                "transmitted": False,
+                "status": "PREVIEW_PORT_OFFLINE",
+                "port": port_name,
+                "frame_ascii": preview,
+                "frame_hex": hex_str,
+                "message": f"Variable Serial order frame built ({len(test_codes)} tests); COM port '{port_name}' offline.",
+            }
+
+        store = LocalDataStore()
+        with self._serial_io_lock:
+            try:
+                ser_obj.write(STX)
+                ser_obj.flush()
+                ack = ser_obj.read(1)
+                if ack != ACK:
+                    return {
+                        "success": False,
+                        "transmitted": False,
+                        "status": "HANDSHAKE_TIMEOUT",
+                        "port": port_name,
+                        "frame_ascii": preview,
+                        "frame_hex": hex_str,
+                        "message": f"Analyzer did not ACK <STX> on {port_name} (got {ack!r}).",
+                    }
+                ser_obj.write(frame)
+                ser_obj.flush()
+                ack2 = ser_obj.read(1)
+                store.log_astm_event("OUT", "VAR_WORKLIST", preview, raw_hex=frame.hex(), client_ip=port_name)
+                store.log_connectivity_event(
+                    "SERIAL", "WORKLIST_SENT", "SUCCESS" if ack2 == ACK else "WARNING",
+                    f"Sent Variable Serial order for '{sample_id}' ({len(test_codes)} tests) -> {ack2!r}",
+                    client_info=port_name,
+                )
+                return {
+                    "success": ack2 == ACK,
+                    "transmitted": True,
+                    "status": "ACK" if ack2 == ACK else "NAK",
+                    "port": port_name,
+                    "frame_ascii": preview,
+                    "frame_hex": hex_str,
+                    "message": f"Variable Serial order transmitted to {port_name} ({'ACK' if ack2 == ACK else 'NAK'}).",
+                }
+            except Exception as we:
+                return {
+                    "success": False,
+                    "transmitted": False,
+                    "status": "ERROR",
+                    "port": port_name,
+                    "frame_ascii": preview,
+                    "frame_hex": hex_str,
+                    "message": f"Worklist transmit failed: {we}",
+                }
 
     def stop(self):
         self.is_running = False
