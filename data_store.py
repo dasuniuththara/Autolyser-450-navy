@@ -20,33 +20,34 @@ else:
 
 SQLITE_DB_PATH = os.path.join(DB_DIR, "bridge_local.db")
 
-# Canonical 23 Navy Hospital Dialab Autolyser 250 biochemistry parameter mappings
+# Canonical 23 Navy Hospital Dialab Autolyser 450 biochemistry parameter mappings
 # Format: (machine_id, machine_code, lab_id, test_name, no_decimals, linearity_low, linearity_high, unit, active, allow_order)
-NAVY_AUTOLYSER250_MAPPINGS = [
-    ("AL250", "ALB",  "33",   "Serum Albumin",                1, 0.5,  8.0,    "g/dL",  1, 1),
-    ("AL250", "ALPI", "36",   "Alkaline Phosphatase (ALP)",   0, 5.0,  1500.0, "U/L",   1, 1),
-    ("AL250", "AMYI", "42",   "Serum Amylase",                1, 5.0,  2000.0, "U/L",   1, 1),
-    ("AL250", "BIDD", "77",   "Direct Bilirubin",             1, 0.05, 20.0,   "mg/dL", 1, 1),
-    ("AL250", "BILT", "137",  "Total Bilirubin",              1, 0.05, 30.0,   "mg/dL", 1, 1),
-    ("AL250", "CAAS", "138",  "Serum Calcium",                2, 2.0,  20.0,   "mg/dL", 1, 1),
-    ("AL250", "CHO",  "139",  "Total Cholesterol",            0, 10.0, 800.0,  "mg/dL", 1, 1),
-    ("AL250", "CK",   "66",   "Creatine Kinase (CK)",         1, 5.0,  2000.0, "U/L",   1, 1),
-    ("AL250", "CREE", "71",   "Serum Creatinine",             2, 0.10, 25.0,   "mg/dL", 1, 1),
-    ("AL250", "CRP",  "68",   "C-Reactive Protein (CRP)",     1, 0.2,  300.0,  "mg/L",  1, 0),
-    ("AL250", "CRPN", "68",   "CRP (Navy Primary Code)",      1, 0.2,  300.0,  "mg/L",  1, 1),
-    ("AL250", "GGT",  "86",   "Gamma-GT (GGT)",               0, 2.0,  1200.0, "U/L",   1, 1),
-    ("AL250", "GLU",  "80",   "Blood Glucose (FBS/RBS/PPBS)", 0, 10.0, 600.0,  "mg/dL", 1, 1),
-    ("AL250", "GOT",  "49",   "AST (SGOT)",                   0, 2.0,  600.0,  "U/L",   1, 1),
-    ("AL250", "GPT",  "39",   "ALT (SGPT)",                   0, 2.0,  600.0,  "U/L",   1, 1),
-    ("AL250", "HDL",  "90",   "HDL Cholesterol",              0, 3.0,  180.0,  "mg/dL", 1, 1),
-    ("AL250", "PHO",  "121",  "Serum Phosphorus",             2, 0.5,  20.0,   "mg/dL", 1, 1),
-    ("AL250", "PT",   "1081", "Total Protein",                1, 1.0,  15.0,   "g/dL",  1, 1),
-    ("AL250", "TRI",  "144",  "Triglycerides",                0, 10.0, 1000.0, "mg/dL", 1, 1),
-    ("AL250", "UAT",  "149",  "Serum Uric Acid",              1, 0.5,  25.0,   "mg/dL", 1, 1),
-    ("AL250", "URE",  "1080", "Blood Urea",                   1, 2.0,  300.0,  "mg/dL", 1, 1),
-    ("AL250", "LDLC", "141",  "LDL Cholesterol (Calculated)", 1, 5.0,  500.0,  "mg/dL", 1, 0),
-    ("AL250", "TCR",  "142",  "Total Chol / HDL Ratio",       2, 0.5,  20.0,   "ratio", 1, 0),
+NAVY_AUTOLYSER450_MAPPINGS = [
+    ("AL450", "ALB",  "33",   "Serum Albumin",                1, 0.5,  8.0,    "g/dL",  1, 1),
+    ("AL450", "ALPI", "36",   "Alkaline Phosphatase (ALP)",   0, 5.0,  1500.0, "U/L",   1, 1),
+    ("AL450", "AMYI", "42",   "Serum Amylase",                1, 5.0,  2000.0, "U/L",   1, 1),
+    ("AL450", "BIDD", "77",   "Direct Bilirubin",             1, 0.05, 20.0,   "mg/dL", 1, 1),
+    ("AL450", "BILT", "137",  "Total Bilirubin",              1, 0.05, 30.0,   "mg/dL", 1, 1),
+    ("AL450", "CAAS", "138",  "Serum Calcium",                2, 2.0,  20.0,   "mg/dL", 1, 1),
+    ("AL450", "CHO",  "139",  "Total Cholesterol",            0, 10.0, 800.0,  "mg/dL", 1, 1),
+    ("AL450", "CK",   "66",   "Creatine Kinase (CK)",         1, 5.0,  2000.0, "U/L",   1, 1),
+    ("AL450", "CREE", "71",   "Serum Creatinine",             2, 0.10, 25.0,   "mg/dL", 1, 1),
+    ("AL450", "CRP",  "68",   "C-Reactive Protein (CRP)",     1, 0.2,  300.0,  "mg/L",  1, 0),
+    ("AL450", "CRPN", "68",   "CRP (Navy Primary Code)",      1, 0.2,  300.0,  "mg/L",  1, 1),
+    ("AL450", "GGT",  "86",   "Gamma-GT (GGT)",               0, 2.0,  1200.0, "U/L",   1, 1),
+    ("AL450", "GLU",  "80",   "Blood Glucose (FBS/RBS/PPBS)", 0, 10.0, 600.0,  "mg/dL", 1, 1),
+    ("AL450", "GOT",  "49",   "AST (SGOT)",                   0, 2.0,  600.0,  "U/L",   1, 1),
+    ("AL450", "GPT",  "39",   "ALT (SGPT)",                   0, 2.0,  600.0,  "U/L",   1, 1),
+    ("AL450", "HDL",  "90",   "HDL Cholesterol",              0, 3.0,  180.0,  "mg/dL", 1, 1),
+    ("AL450", "PHO",  "121",  "Serum Phosphorus",             2, 0.5,  20.0,   "mg/dL", 1, 1),
+    ("AL450", "PT",   "1081", "Total Protein",                1, 1.0,  15.0,   "g/dL",  1, 1),
+    ("AL450", "TRI",  "144",  "Triglycerides",                0, 10.0, 1000.0, "mg/dL", 1, 1),
+    ("AL450", "UAT",  "149",  "Serum Uric Acid",              1, 0.5,  25.0,   "mg/dL", 1, 1),
+    ("AL450", "URE",  "1080", "Blood Urea",                   1, 2.0,  300.0,  "mg/dL", 1, 1),
+    ("AL450", "LDLC", "141",  "LDL Cholesterol (Calculated)", 1, 5.0,  500.0,  "mg/dL", 1, 0),
+    ("AL450", "TCR",  "142",  "Total Chol / HDL Ratio",       2, 0.5,  20.0,   "ratio", 1, 0),
 ]
+NAVY_AUTOLYSER250_MAPPINGS = NAVY_AUTOLYSER450_MAPPINGS
 
 
 class LocalDataStore:
@@ -80,7 +81,7 @@ class LocalDataStore:
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS local_mappings (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    machine_id TEXT NOT NULL DEFAULT 'AL250',
+                    machine_id TEXT NOT NULL DEFAULT 'AL450',
                     machine_code TEXT NOT NULL UNIQUE,
                     lab_id TEXT NOT NULL,
                     test_name TEXT,
@@ -205,14 +206,14 @@ class LocalDataStore:
                 )
             """)
 
-            # Seed default Navy Hospital Dialab Autolyser 250 mappings if table empty
+            # Seed default Navy Hospital Dialab Autolyser 450 mappings if table empty
             cursor.execute("SELECT COUNT(*) FROM local_mappings")
             if cursor.fetchone()[0] == 0:
                 cursor.executemany("""
                     INSERT INTO local_mappings
                     (machine_id, machine_code, lab_id, test_name, no_decimals, linearity_low, linearity_high, unit, active, allow_order)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, NAVY_AUTOLYSER250_MAPPINGS)
+                """, NAVY_AUTOLYSER450_MAPPINGS)
             conn.commit()
 
     def log_astm_event(
@@ -385,7 +386,7 @@ class LocalDataStore:
                     allow_order=excluded.allow_order,
                     updated_at=CURRENT_TIMESTAMP
             """, (
-                mapping.get("machine_id", "AL250"),
+                mapping.get("machine_id", "AL450"),
                 m_code,
                 mapping.get("lab_id", "").strip(),
                 mapping.get("test_name", "").strip(),
@@ -399,10 +400,10 @@ class LocalDataStore:
             conn.commit()
             return True
 
-    def load_preset_autolyser250_mappings(self) -> int:
-        """Populates all 23 official Navy Hospital Dialab Autolyser 250 mappings into local SQLite cache."""
+    def load_preset_autolyser450_mappings(self) -> int:
+        """Populates all 23 official Navy Hospital Dialab Autolyser 450 mappings into local SQLite cache."""
         count = 0
-        for row in NAVY_AUTOLYSER250_MAPPINGS:
+        for row in NAVY_AUTOLYSER450_MAPPINGS:
             mapping = {
                 "machine_id": row[0],
                 "machine_code": row[1],
@@ -419,9 +420,13 @@ class LocalDataStore:
                 count += 1
         return count
 
+    def load_preset_autolyser250_mappings(self) -> int:
+        """Backwards-compatible alias delegating to load_preset_autolyser450_mappings."""
+        return self.load_preset_autolyser450_mappings()
+
     def load_preset_selectra_mappings(self) -> int:
-        """Backwards-compatible alias delegating to load_preset_autolyser250_mappings."""
-        return self.load_preset_autolyser250_mappings()
+        """Backwards-compatible alias delegating to load_preset_autolyser450_mappings."""
+        return self.load_preset_autolyser450_mappings()
 
 
     def delete_mapping(self, mapping_id: int) -> bool:

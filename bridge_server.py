@@ -1,5 +1,5 @@
 """
-Dialab Autolyser 250 to HHIMS Integration Middleware Server
+Dialab Autolyser 450 to HHIMS Integration Middleware Server
 Navy Hospital HHIMS Middleware Integration Specification
 Primary RS-232 Serial COM Port & Secondary TCP/IP Network Socket Integration.
 """
@@ -71,7 +71,7 @@ def setup_logger(config: AppConfig) -> logging.Logger:
     except Exception as fe:
         try:
             import tempfile
-            fallback_log = os.path.join(tempfile.gettempdir(), "autolyser250_navy.log")
+            fallback_log = os.path.join(tempfile.gettempdir(), "autolyser450_navy.log")
             fh = RotatingFileHandler(fallback_log, maxBytes=1048576, backupCount=2, encoding="utf-8")
             fh.setFormatter(formatter)
             logger.addHandler(fh)
@@ -266,7 +266,7 @@ def process_astm_session_content(
 
 class SelectraSessionHandler:
     """
-    Handles a TCP connection session from Dialab Autolyser 250.
+    Handles a TCP connection session from Dialab Autolyser 450.
     """
 
     def __init__(
@@ -291,7 +291,7 @@ class SelectraSessionHandler:
 
     def handle(self):
         client_info = f"{self.addr[0]}:{self.addr[1]}"
-        self.logger.info(f"[TCP] Dialab Autolyser 250 connected from {client_info}")
+        self.logger.info(f"[TCP] Dialab Autolyser 450 connected from {client_info}")
         self.sock.settimeout(self.config.network.timeout)
         
         try:
@@ -300,7 +300,7 @@ class SelectraSessionHandler:
             pass
 
         store = LocalDataStore()
-        store.log_connectivity_event("TCP", "CONNECTED", "SUCCESS", "Dialab Autolyser 250 TCP connection established", client_info=client_info)
+        store.log_connectivity_event("TCP", "CONNECTED", "SUCCESS", "Dialab Autolyser 450 TCP connection established", client_info=client_info)
 
         in_session = False
         frame_retries = 0
@@ -337,7 +337,7 @@ class SelectraSessionHandler:
                 while self.buffer:
                     # 1. ENQ Handshake
                     if self.buffer[0:1] == ENQ:
-                        self.logger.info("[TCP] << Received <ENQ> (Session Request from Dialab Autolyser 250)")
+                        self.logger.info("[TCP] << Received <ENQ> (Session Request from Dialab Autolyser 450)")
                         self.buffer.pop(0)
                         if self.session_raw_content:
                             self.logger.warning(
@@ -353,12 +353,12 @@ class SelectraSessionHandler:
                         time.sleep(0.01)
                         self.sock.sendall(ACK)
                         store.log_astm_event("OUT", "ACK", "<ACK>", client_ip=self.addr[0])
-                        self.logger.info("[TCP] >> Sent <ACK> to Dialab Autolyser 250 (Handshake Accepted)")
+                        self.logger.info("[TCP] >> Sent <ACK> to Dialab Autolyser 450 (Handshake Accepted)")
                         continue
 
                     # 2. EOT End of Transmission
                     if self.buffer[0:1] == EOT:
-                        self.logger.info("[TCP] << Received <EOT> (End of Transmission from Dialab Autolyser 250)")
+                        self.logger.info("[TCP] << Received <EOT> (End of Transmission from Dialab Autolyser 450)")
                         self.buffer.pop(0)
                         in_session = False
                         store.log_astm_event("IN", "EOT", "<EOT>", client_ip=self.addr[0])
@@ -477,7 +477,7 @@ class SelectraSessionHandler:
             self.logger.warning(f"[TCP] Connection reset by peer ({self.addr})")
             store.log_connectivity_event("TCP", "DISCONNECTED", "WARNING", "Connection reset by peer", client_info=client_info)
         except Exception as e:
-            self.logger.error(f"[TCP] Error handling Autolyser 250 session ({self.addr}): {e}", exc_info=True)
+            self.logger.error(f"[TCP] Error handling Autolyser 450 session ({self.addr}): {e}", exc_info=True)
             store.log_connectivity_event("TCP", "ERROR", "ERROR", f"Error in TCP session: {e}", client_info=client_info)
         finally:
             # If session ended with unparsed content, process it before closing
@@ -525,7 +525,7 @@ class SelectraSessionHandler:
             )
 
     def respond_to_host_query(self, query_record: str):
-        """Handles ASTM Bidirectional Host Query (Q Record) from Dialab Autolyser 250 over TCP."""
+        """Handles ASTM Bidirectional Host Query (Q Record) from Dialab Autolyser 450 over TCP."""
         client_info = f"{self.addr[0]}:{self.addr[1]}"
         hq = getattr(self.config, "host_query", None)
         if hq and not getattr(hq, "enabled", True):
@@ -602,7 +602,7 @@ class SelectraSessionHandler:
                 action_code=getattr(hq, "action_code", "N"),
                 report_type=getattr(hq, "report_type", "Q"),
                 protocol_version=getattr(hq, "protocol_version", "LIS2-A"),
-                sender_name=getattr(hq, "sender_name", "Autolyser250Bridge"),
+                sender_name=getattr(hq, "sender_name", "Autolyser450Bridge"),
                 no_order_mode=getattr(hq, "no_order_mode", "L_I"),
                 max_frame_len=int(getattr(hq, "max_frame_len", 240))
             )
@@ -701,7 +701,7 @@ class SelectraSessionHandler:
                             all_acked = False
                     ack_status = "ACK" if all_acked else "PARTIAL_ACK"
                 elif frame_mode == "AUTO":
-                    # Dialab Autolyser 250 Direct TCP Single-Frame fallback when analyzer does not ACK ENQ
+                    # Dialab Autolyser 450 Direct TCP Single-Frame fallback when analyzer does not ACK ENQ
                     self.logger.info(f"[TCP {client_info}] Analyzer did not ACK ENQ; sending combined single-frame worklist...")
                     combined_frames = _build(True)
                     for cf in combined_frames:
@@ -753,7 +753,7 @@ class SelectraSessionHandler:
             store.log_astm_event("OUT", "EOT", "<EOT>", client_ip=self.addr[0])
             self.logger.info(f"[TCP {client_info}] >> Sent <EOT> to complete worklist transmission")
         except Exception as q_err:
-            self.logger.error(f"[TCP {client_info}] Failed sending worklist to Dialab Autolyser 250: {q_err}", exc_info=True)
+            self.logger.error(f"[TCP {client_info}] Failed sending worklist to Dialab Autolyser 450: {q_err}", exc_info=True)
             store.log_worklist_query({
                 "sample_id": primary_sample_id,
                 "channel": "TCP",
@@ -782,7 +782,7 @@ class SelectraSessionHandler:
 
 class SelectraSerialListener:
     """
-    Listens directly on hardware/virtual RS-232 Serial COM Ports for Dialab Autolyser 250 transmissions.
+    Listens directly on hardware/virtual RS-232 Serial COM Ports for Dialab Autolyser 450 transmissions.
     Supports Auto-Port Scanning and Auto-Reconnect.
     """
 
@@ -858,7 +858,7 @@ class SelectraSerialListener:
                 self.status_detail = "No COM port detected on system. Plug in USB-Serial cable."
                 now = time.time()
                 if now - last_warn_time > 30:
-                    self.logger.info("[SERIAL] Scanning for connected COM ports... (Plug in Dialab Autolyser 250 serial cable)")
+                    self.logger.info("[SERIAL] Scanning for connected COM ports... (Plug in Dialab Autolyser 450 serial cable)")
                     last_warn_time = now
                 time.sleep(4.0)
                 continue
@@ -888,7 +888,7 @@ class SelectraSerialListener:
 
                 self.status = "ACTIVE_LISTENING"
                 self.status_detail = f"Connected directly to {target_port} @ {baud} bps"
-                self.logger.info(f"[SERIAL] >>> SERIAL COM PORT {target_port} READY! Listening for Dialab Autolyser 250 transmissions... <<<")
+                self.logger.info(f"[SERIAL] >>> SERIAL COM PORT {target_port} READY! Listening for Dialab Autolyser 450 transmissions... <<<")
                 store = LocalDataStore()
                 store.log_connectivity_event("SERIAL", "LISTENING", "SUCCESS", f"Connected directly to serial port {target_port} @ {baud} bps", details="Parameters: 8-N-1", client_info=target_port)
                 last_warn_time = 0
@@ -922,7 +922,7 @@ class SelectraSerialListener:
                     while self.buffer:
                         # 1. Handshake Initiation: Receiver listens for <ENQ> and responds with <ACK>
                         if self.buffer[0:1] == ENQ:
-                            self.logger.info(f"[SERIAL] << Received <ENQ> on {target_port} (Dialab Autolyser 250 Session Start)")
+                            self.logger.info(f"[SERIAL] << Received <ENQ> on {target_port} (Dialab Autolyser 450 Session Start)")
                             self.buffer.pop(0)
                             if self.session_raw_content:
                                 self.logger.warning(
@@ -1127,7 +1127,7 @@ class SelectraSerialListener:
             )
 
     def respond_to_host_query(self, query_record: str, port_name: str):
-        """Handles ASTM Bidirectional Host Query (Q Record) from Dialab Autolyser 250 over RS-232 Serial."""
+        """Handles ASTM Bidirectional Host Query (Q Record) from Dialab Autolyser 450 over RS-232 Serial."""
         hq = getattr(self.config, "host_query", None)
         if hq and not getattr(hq, "enabled", True):
             self.logger.info(f"[SERIAL {port_name}] Host Query received, but [HostQuery] is disabled in config.")
@@ -1388,7 +1388,7 @@ class SelectraBridgeServer:
 
     def start(self):
         self.logger.info("==================================================================")
-        self.logger.info("  Dialab Autolyser 250 to HHIMS Middleware Service - Navy Hospital ")
+        self.logger.info("  Dialab Autolyser 450 to HHIMS Middleware Service - Navy Hospital ")
         self.logger.info(f"  Primary Interface:  RS-232 Serial COM Port ({self.config.serial.port} @ {self.config.serial.baudrate}bps)")
         self.logger.info(f"  Secondary Socket:   TCP Listener {self.config.network.host}:{self.config.network.port}")
         self.logger.info(f"  Target Machine ID:  {self.config.analyzer.machine_id} ({self.config.analyzer.name})")
@@ -1396,7 +1396,7 @@ class SelectraBridgeServer:
         
         self.store.log_connectivity_event(
             "SYSTEM", "START", "INFO",
-            "Dialab Autolyser 250 Navy Middleware Service starting",
+            "Dialab Autolyser 450 Navy Middleware Service starting",
             details=f"Machine: {self.config.analyzer.machine_id}",
             client_info=f"COM: {self.config.serial.port} | TCP: {self.config.network.port}"
         )
@@ -1517,10 +1517,11 @@ class SelectraBridgeServer:
             except Exception:
                 pass
         self.db.close()
-        self.logger.info("Dialab Autolyser 250 Navy Middleware Service stopped.")
-        self.store.log_connectivity_event("SYSTEM", "STOP", "INFO", "Dialab Autolyser 250 Navy Middleware Service stopped")
+        self.logger.info("Dialab Autolyser 450 Navy Middleware Service stopped.")
+        self.store.log_connectivity_event("SYSTEM", "STOP", "INFO", "Dialab Autolyser 450 Navy Middleware Service stopped")
 
 
+Autolyser450BridgeServer = SelectraBridgeServer
 Autolyser250BridgeServer = SelectraBridgeServer
 
 

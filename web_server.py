@@ -1,6 +1,6 @@
 """
 Web API Server & Dashboard Host
-Navy Hospital - Dialab Autolyser 250 Integration Middleware
+Navy Hospital - Dialab Autolyser 450 Integration Middleware
 Supports RS-232 Serial COM Port, TCP/IP Network Socket, and HHIMS MySQL/MariaDB configuration.
 """
 
@@ -297,7 +297,7 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
         stats = store.get_kpi_stats()
 
         health = {
-            "service": "Dialab Autolyser 250 HHIMS Middleware — Navy Hospital",
+            "service": "Dialab Autolyser 450 HHIMS Middleware — Navy Hospital",
             "status": "HEALTHY" if db_connected else "DEGRADED (OFFLINE_CACHE_ACTIVE)",
             "tcp_enabled": config.network.enabled,
             "tcp_host": config.network.host,
@@ -571,15 +571,15 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
             self._send_json({"connected": False, "error": str(e), "message": f"Database test error: {e}"}, status=500)
 
     def handle_post_load_presets(self):
-        """Loads all 23 official Dialab Autolyser 250 Navy Hospital mappings into local SQLite database."""
+        """Loads all 23 official Dialab Autolyser 450 Navy Hospital mappings into local SQLite database."""
         try:
             store = LocalDataStore()
-            count = store.load_preset_autolyser250_mappings()
-            store.log_connectivity_event("SYSTEM", "LOAD_PRESETS", "SUCCESS", f"Loaded {count} official Dialab Autolyser 250 Navy Hospital test code mappings.")
+            count = store.load_preset_autolyser450_mappings()
+            store.log_connectivity_event("SYSTEM", "LOAD_PRESETS", "SUCCESS", f"Loaded {count} official Dialab Autolyser 450 Navy Hospital test code mappings.")
             self._send_json({
                 "success": True,
                 "count": count,
-                "message": f"Loaded {count} Dialab Autolyser 250 Navy Hospital mappings (ALB, ALPI, AMYI, BIDD, BILT, CAAS, CHO, CK, CREE, CRP, GGT, GLU, GOT, GPT, HDL, PHO, PT, TRI, UAT, URE)."
+                "message": f"Loaded {count} Dialab Autolyser 450 Navy Hospital mappings (ALB, ALPI, AMYI, BIDD, BILT, CAAS, CHO, CK, CREE, CRP, GGT, GLU, GOT, GPT, HDL, PHO, PT, TRI, UAT, URE)."
             })
         except Exception as e:
             self._send_json({"error": f"Failed to load preset mappings: {e}"}, status=500)
@@ -794,7 +794,7 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
                 "message": (
                     f"Found {len(test_codes)} ordered tests ({source}) for Sample '{sample_id}'."
                     if test_codes
-                    else f"Order found in {source} for '{sample_id}', but LABIDs {unmapped_lab_ids} have no Dialab Autolyser 250 MachineCode mapping."
+                    else f"Order found in {source} for '{sample_id}', but LABIDs {unmapped_lab_ids} have no Dialab Autolyser 450 MachineCode mapping."
                 )
             })
         else:
@@ -1121,9 +1121,9 @@ class QuietThreadingHTTPServer(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
-ACTIVE_WEB_PORT = 5155
+ACTIVE_WEB_PORT = 5156
 
-def run_web_server(port: int = 5155, on_ready=None, bind_host: Optional[str] = None):
+def run_web_server(port: int = 5156, on_ready=None, bind_host: Optional[str] = None):
     global ACTIVE_WEB_PORT
     if bind_host is None:
         try:
@@ -1166,5 +1166,5 @@ def run_web_server(port: int = 5155, on_ready=None, bind_host: Optional[str] = N
 
 
 if __name__ == "__main__":
-    web_port = int(sys.argv[1]) if len(sys.argv) > 1 else 5155
+    web_port = int(sys.argv[1]) if len(sys.argv) > 1 else 5156
     run_web_server(web_port)

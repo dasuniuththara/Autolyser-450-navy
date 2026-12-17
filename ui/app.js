@@ -1,5 +1,5 @@
 /**
- * Navy Hospital - Dialab Autolyser 250 Integration Bridge
+ * Navy Hospital - Dialab Autolyser 450 Integration Bridge
  * Frontend SPA Application Logic with RS-232 Serial COM Port & TCP/IP Network Support
  */
 
@@ -10,7 +10,7 @@ class App {
     this.mappings = [];
     this.results = [];
     this.comPorts = [];
-    this.adminToken = sessionStorage.getItem('al250_admin_token') || '';
+    this.adminToken = sessionStorage.getItem('al450_admin_token') || '';
     this.adminUnlocked = false;
     this.init();
   }
@@ -34,7 +34,7 @@ class App {
     if (res.status === 401) {
       this.adminToken = '';
       this.adminUnlocked = false;
-      sessionStorage.removeItem('al250_admin_token');
+      sessionStorage.removeItem('al450_admin_token');
       this.updateAdminBadge();
       this.openAdminUnlockModal();
       this.showToast('Admin PIN required to change settings', 'error');
@@ -50,7 +50,7 @@ class App {
       this.adminUnlocked = !!data.unlocked;
       if (!this.adminUnlocked && this.adminToken) {
         this.adminToken = '';
-        sessionStorage.removeItem('al250_admin_token');
+        sessionStorage.removeItem('al450_admin_token');
       }
       this.updateAdminBadge(data.lock_enabled);
     } catch (e) {
@@ -132,7 +132,7 @@ class App {
       if (res.ok && data.token) {
         this.adminToken = data.token;
         this.adminUnlocked = true;
-        sessionStorage.setItem('al250_admin_token', data.token);
+        sessionStorage.setItem('al450_admin_token', data.token);
         this.updateAdminBadge(true);
         this.closeAdminUnlockModal();
         this.showToast('Administrator session unlocked (30 min)', 'success');
@@ -175,7 +175,7 @@ class App {
         if (data.token) {
           this.adminToken = data.token;
           this.adminUnlocked = true;
-          sessionStorage.setItem('al250_admin_token', data.token);
+          sessionStorage.setItem('al450_admin_token', data.token);
           this.updateAdminBadge(true);
         }
         document.getElementById('admin-pin-form')?.reset();
@@ -388,7 +388,7 @@ class App {
   }
 
   async loadPresetMappings() {
-    if (!confirm('Load all 23 official Navy Hospital Dialab Autolyser 250 test code mappings?')) return;
+    if (!confirm('Load all 23 official Navy Hospital Dialab Autolyser 450 test code mappings?')) return;
     try {
       const res = await this.adminFetch('/api/mappings/presets', { method: 'POST' });
       const data = await res.json();
@@ -778,7 +778,7 @@ class App {
         const stopEl = document.getElementById('serial-stopbits');
 
         if (enabledEl) enabledEl.checked = !!s.enabled;
-        if (portEl) portEl.value = s.port || 'COM3';
+        if (portEl) portEl.value = s.port || 'COM2';
         if (baudEl) baudEl.value = s.baudrate || 9600;
         if (byteEl) byteEl.value = s.bytesize || 8;
         if (parEl) parEl.value = s.parity || 'N';
@@ -797,8 +797,8 @@ class App {
         const qHostEl = document.getElementById('quick-tcp-host');
         if (qHostEl) qHostEl.value = n.host || '0.0.0.0';
         const qPortEl = document.getElementById('quick-tcp-port');
-        if (qPortEl) qPortEl.value = n.port || 5002;
-        if (portEl) portEl.value = n.port || 5002;
+        if (qPortEl) qPortEl.value = n.port || 5001;
+        if (portEl) portEl.value = n.port || 5001;
         if (timeoutEl) timeoutEl.value = n.timeout || 30;
         if (hsEl) hsEl.value = n.handshake_timeout || 2.0;
       }
@@ -883,7 +883,7 @@ class App {
     const comPort = document.getElementById('quick-com-port')?.value || 'COM1';
     const comBaud = parseInt(document.getElementById('quick-com-baud')?.value) || 9600;
     const tcpHost = document.getElementById('quick-tcp-host')?.value || '0.0.0.0';
-    const tcpPort = parseInt(document.getElementById('quick-tcp-port')?.value) || 5002;
+    const tcpPort = parseInt(document.getElementById('quick-tcp-port')?.value) || 5001;
 
     this.showToast('Applying COM Port & TCP Listener settings...', 'info');
 
@@ -964,7 +964,7 @@ class App {
     event.preventDefault();
     const payload = {
       host: document.getElementById('net-host').value.trim(),
-      port: parseInt(document.getElementById('net-port').value) || 5002,
+      port: parseInt(document.getElementById('net-port').value) || 5001,
       timeout: parseInt(document.getElementById('net-timeout').value) || 30,
       handshake_timeout: parseFloat(document.getElementById('net-handshake').value) || 2.0
     };
@@ -1160,7 +1160,7 @@ class App {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `autolyser250_navy_results_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `autolyser450_navy_results_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1255,7 +1255,7 @@ class App {
     if (resCard) resCard.style.display = 'block';
     if (sampleIdEl) sampleIdEl.textContent = cleanId;
     if (badgeEl) badgeEl.innerHTML = '<span class="badge badge-low">Sending ASTM Q|...</span>';
-    if (testsCont) testsCont.innerHTML = '<span style="color: var(--text-muted); font-size: 0.85rem;">Waiting for Autolyser 250 LIS2-A Order Download...</span>';
+    if (testsCont) testsCont.innerHTML = '<span style="color: var(--text-muted); font-size: 0.85rem;">Waiting for Autolyser 450 LIS2-A Order Download...</span>';
 
     try {
       const res = await fetch('/api/worklist/simulate-scan', {
@@ -1326,7 +1326,7 @@ class App {
     if (unmappedEl) {
       if (unmapped.length > 0) {
         unmappedEl.style.display = 'block';
-        unmappedEl.innerHTML = `⚠️ <strong>Unmapped HHIMS LABID(s):</strong> <code>${this.escape(unmapped.join(', '))}</code> — Add these in <strong>Test Mappings</strong> so Autolyser 250 can auto-tick them.`;
+        unmappedEl.innerHTML = `⚠️ <strong>Unmapped HHIMS LABID(s):</strong> <code>${this.escape(unmapped.join(', '))}</code> — Add these in <strong>Test Mappings</strong> so Autolyser 450 can auto-tick them.`;
       } else {
         unmappedEl.style.display = 'none';
       }
@@ -1358,7 +1358,7 @@ class App {
       if (rawFramesEl && data.astm_frames) {
         rawFramesEl.innerHTML = data.astm_frames.map(f => `<div style="color: #38bdf8; margin-bottom: 0.2rem;">${this.escape(f)}</div>`).join('');
       }
-      this.showToast(`${isLiveAstm ? 'Autolyser 250 auto-ticked' : 'Found'} ${testCodes.length} tests for ${cleanId}`, 'success');
+      this.showToast(`${isLiveAstm ? 'Autolyser 450 auto-ticked' : 'Found'} ${testCodes.length} tests for ${cleanId}`, 'success');
     } else {
       if (badgeEl) badgeEl.innerHTML = '<span class="badge badge-high">NO ORDER FOUND</span>';
       if (hinEl) hinEl.textContent = data.hin || '--';
@@ -1387,7 +1387,7 @@ class App {
       if (!tbody) return;
 
       if (!history || history.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Awaiting Host Queries from Dialab Autolyser 250...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Awaiting Host Queries from Dialab Autolyser 450...</td></tr>';
         return;
       }
 

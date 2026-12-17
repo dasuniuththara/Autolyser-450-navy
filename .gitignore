@@ -20,6 +20,7 @@ py37_embed_win32/
 # Large compiled binaries & packages
 *.exe
 *.zip
+Autolyser_450_Navy_Install/
 
 # Logs & temp files
 *.log

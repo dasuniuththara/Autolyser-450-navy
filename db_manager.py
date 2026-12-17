@@ -42,7 +42,7 @@ class DatabaseManager:
         "80": ("80", "125", "128"),
     }
 
-    def __init__(self, config: DatabaseConfig, machine_id: str = "AL250"):
+    def __init__(self, config: DatabaseConfig, machine_id: str = "AL450"):
         self.config = config
         self.machine_id = machine_id
         self.mapping_cache: Dict[str, MappingRule] = {}
@@ -271,7 +271,7 @@ class DatabaseManager:
                     m.LinearityRangeHigh
                     {order_select}
                 FROM lims_mapping m
-                WHERE m.MACHINE_ID IN (%s, 'AL250', 'AL-250', 'AUTOLYSER250', 'DIALAB250', '2')
+                WHERE m.MACHINE_ID IN (%s, 'AL450', 'AL-450', 'AUTOLYSER450', 'DIALAB450', '2')
                   AND m.Active = 1
             """
 
@@ -317,9 +317,9 @@ class DatabaseManager:
 
     def _build_reverse_mapping_details(self, orderable_only: bool = True, allow_mysql: bool = True) -> Tuple[Dict[str, str], Set[str]]:
         """
-        Builds a reverse lookup mapping from HHIMS LABID -> Dialab Autolyser 250 MachineCode,
+        Builds a reverse lookup mapping from HHIMS LABID -> Dialab Autolyser 450 MachineCode,
         plus the set of LABIDs explicitly marked non-orderable (Order=0, e.g. calculated tests).
-        Always prefers alphabetic Autolyser 250 test mnemonics (e.g. 'GLU', 'CREE') over numeric LABIDs.
+        Always prefers alphabetic Autolyser 450 test mnemonics (e.g. 'GLU', 'CREE') over numeric LABIDs.
         """
         reverse_map: Dict[str, str] = {}
         non_orderable_lids: Set[str] = set()
@@ -545,7 +545,7 @@ class DatabaseManager:
         Bidirectional Worklist Host Query:
         Retrieves doctor-ordered tests for a given specimen ID (LAB_ORDER_ID) from HHIMS.
         Uses HHIMS `lab_order` + `lab_order_items` + `patient` (via PID/HIN) + `hims_orders`
-        and the combined MySQL + SQLite reverse mapping (`LABID -> Dialab Autolyser 250 MachineCode`, respecting Order=1).
+        and the combined MySQL + SQLite reverse mapping (`LABID -> Dialab Autolyser 450 MachineCode`, respecting Order=1).
         Falls back to local SQLite `local_worklist_orders` when HHIMS is unreachable or unpopulated.
         """
         clean_order_id = str(lab_order_id or "").strip()
@@ -617,7 +617,7 @@ class DatabaseManager:
                                 # Skip calculated/non-orderable tests explicitly marked Order=0
                                 if not mcode and lid in non_orderable_lids:
                                     continue
-                                # Fallback: if LABID itself looks like an Autolyser 250 mnemonic (letters)
+                                # Fallback: if LABID itself looks like an Autolyser 450 mnemonic (letters)
                                 if not mcode and lid and any(ch.isalpha() for ch in lid):
                                     mcode = lid.upper()
 
@@ -639,7 +639,7 @@ class DatabaseManager:
                                 if test_codes:
                                     logger.info(
                                         f"Bidirectional Host Query for '{clean_order_id}': Found {len(test_codes)} tests in lab_order_items "
-                                        f"(LABIDs={lab_ids}) -> Autolyser 250 Codes={test_codes}"
+                                        f"(LABIDs={lab_ids}) -> Autolyser 450 Codes={test_codes}"
                                     )
                                 if unmapped_lab_ids:
                                     logger.warning(
@@ -671,7 +671,7 @@ class DatabaseManager:
                             FROM lab_order_items i
                             JOIN lims_mapping m ON i.LABID = m.LABID
                             WHERE i.LAB_ORDER_ID = %s 
-                              AND m.MACHINE_ID IN (%s, 'AL250', 'AL-250', 'AUTOLYSER250', 'DIALAB250', '2')
+                              AND m.MACHINE_ID IN (%s, 'AL450', 'AL-450', 'AUTOLYSER450', 'DIALAB450', '2')
                               AND m.Active = 1
                               AND (i.Active = 1 OR i.Active IS NULL)
                               {order_clause}
@@ -769,7 +769,7 @@ class DatabaseManager:
                                 if test_codes:
                                     logger.info(
                                         f"Bidirectional Host Query (InternalLabNo) for '{clean_order_id}': "
-                                        f"Orders={iln_order_ids}, LABIDs={lab_ids} -> Autolyser 250 Codes={test_codes}"
+                                        f"Orders={iln_order_ids}, LABIDs={lab_ids} -> Autolyser 450 Codes={test_codes}"
                                     )
                                 if unmapped_lab_ids:
                                     logger.warning(
@@ -939,7 +939,7 @@ class DatabaseManager:
         3. Executes direct `UPDATE lab_order_items` + `lab_order` (primary path on Navy HHIMS).
         """
         order_id_param = str(lab_order_id or "").strip()[:11]
-        machine_id_param = str(self.machine_id or "AL250").strip()[:10]
+        machine_id_param = str(self.machine_id or "AL450").strip()[:10]
         test_code_param = str(lab_id or machine_code or "").strip()[:15]
         result_param = str(processed_value or "").strip()[:1000]
         unit_param = str(unit or "").strip()[:10]

@@ -1,5 +1,5 @@
 """
-Dialab Autolyser 250 Analyzer Simulator
+Dialab Autolyser 450 Analyzer Simulator
 Simulates ASTM E1381/E1394 data transmissions over TCP and Serial COM Ports to test the Navy Hospital Middleware Bridge.
 """
 
@@ -25,7 +25,7 @@ def generate_sample_records(
 ) -> list:
     timestamp = time.strftime("%Y%m%d%H%M%S")
     return [
-        f"H|\\^&|||AUTOLYSER250^1.0|||||||P|1394-97|{timestamp}",
+        f"H|\\^&|||AUTOLYSER450^1.0|||||||P|1394-97|{timestamp}",
         f"P|1||{patient_hin}||PERERA^KASUN||19820410|M|||||DR_SILVA",
         f"O|1|{sample_order_id}||^^^ROUTINE|R|{timestamp}|||||A",
         # Result 1: GLU (Glucose) -> Normal (105.42 -> rounds to 105)
@@ -44,14 +44,14 @@ def generate_sample_records(
 
 def simulate_analyzer_run(
     host: str = "127.0.0.1",
-    port: int = 5002,
+    port: int = 5001,
     sample_order_id: str = "261186*",
     patient_hin: str = "PHN-883492"
 ):
     """
-    Simulates a Dialab Autolyser 250 transmission over TCP/IP socket.
+    Simulates a Dialab Autolyser 450 transmission over TCP/IP socket.
     """
-    logger.info(f"Connecting to Dialab Autolyser 250 Middleware on {host}:{port} via TCP...")
+    logger.info(f"Connecting to Dialab Autolyser 450 Middleware on {host}:{port} via TCP...")
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.settimeout(10.0)
 
@@ -100,15 +100,15 @@ def simulate_analyzer_run(
 
 
 def simulate_analyzer_serial_run(
-    port: str = "COM3",
+    port: str = "COM2",
     baudrate: int = 9600,
     sample_order_id: str = "261186*",
     patient_hin: str = "PHN-883492"
 ):
     """
-    Simulates a Dialab Autolyser 250 transmission over a Serial COM port.
+    Simulates a Dialab Autolyser 450 transmission over a Serial COM port.
     """
-    logger.info(f"Connecting to Dialab Autolyser 250 Middleware on Serial {port} @ {baudrate} bps...")
+    logger.info(f"Connecting to Dialab Autolyser 450 Middleware on Serial {port} @ {baudrate} bps...")
     ser = None
     try:
         ser = serial.Serial(port=port, baudrate=baudrate, timeout=5.0)
@@ -219,19 +219,19 @@ def _parse_worklist_response_records(raw_records: List[str], requested_sample_id
 
 def simulate_host_query_tcp(
     host: str = "127.0.0.1",
-    port: int = 5002,
+    port: int = 5001,
     sample_id: str = "261186",
     protocol_version: str = "LIS2-A",
     timeout: float = 5.0
 ) -> Dict[str, Any]:
     """
-    Simulates a Dialab Autolyser 250 barcode scan performing a live ASTM E1381/E1394
+    Simulates a Dialab Autolyser 450 barcode scan performing a live ASTM E1381/E1394
     Host Query (Q|1|^<sample_id>) over TCP and receiving the bridge's H/P/O/L order download.
     """
     start_ts = time.time()
     timestamp = time.strftime("%Y%m%d%H%M%S")
     query_records = [
-        f"H|\\^&|||AUTOLYSER250^1.0|||||||P|{protocol_version}|{timestamp}\r",
+        f"H|\\^&|||AUTOLYSER450^1.0|||||||P|{protocol_version}|{timestamp}\r",
         f"Q|1|^{sample_id}||ALL||||||||O\r",
         "L|1|N\r"
     ]
@@ -353,12 +353,12 @@ def simulate_host_query_serial(
     timeout: float = 5.0
 ) -> Dict[str, Any]:
     """
-    Simulates a Dialab Autolyser 250 PSID barcode scan Host Query over RS-232 Serial COM Port.
+    Simulates a Dialab Autolyser 450 PSID barcode scan Host Query over RS-232 Serial COM Port.
     """
     start_ts = time.time()
     timestamp = time.strftime("%Y%m%d%H%M%S")
     query_records = [
-        f"H|\\^&|||Autolyser250^1.0|||||||P|LIS2-A|{timestamp}\r",
+        f"H|\\^&|||Autolyser450^1.0|||||||P|LIS2-A|{timestamp}\r",
         f"Q|1|^{sample_id}||ALL||||||||O\r",
         "L|1|N\r"
     ]

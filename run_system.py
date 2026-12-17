@@ -1,10 +1,10 @@
 """
-Navy Hospital - Dialab Autolyser 250 Middleware & HHIMS Integration Bridge
+Navy Hospital - Dialab Autolyser 450 Middleware & HHIMS Integration Bridge
 Unified Standalone Application:
-- Direct RS-232 Serial COM Port Listener (COM3 @ 9600)
-- TCP/IP ASTM Socket Listener (0.0.0.0:5002)
+- Direct RS-232 Serial COM Port Listener (COM2 @ 9600)
+- TCP/IP ASTM Socket Listener (0.0.0.0:5001)
 - HHIMS Database Store-and-Forward Sync Engine (10.40.3.52:3306/hhims_navy_new)
-- Embedded Management Web UI Dashboard (http://localhost:5155)
+- Embedded Management Web UI Dashboard (http://localhost:5156)
 """
 
 import sys
@@ -20,8 +20,8 @@ from bridge_server import SelectraBridgeServer
 from web_server import run_web_server
 from config import AppConfig
 
-# Single-instance port lock (unique to Dialab Autolyser 250 Navy)
-INSTANCE_LOCK_PORT = 51525
+# Single-instance port lock (unique to Dialab Autolyser 450 Navy)
+INSTANCE_LOCK_PORT = 51545
 _instance_socket = None
 
 def acquire_single_instance_lock():
@@ -52,7 +52,7 @@ def main():
     # Single-instance enforcement (bypassable with --allow-multiple or BRIDGE_ALLOW_MULTIPLE=1 for isolated tests)
     allow_multiple = "--allow-multiple" in sys.argv or os.environ.get("BRIDGE_ALLOW_MULTIPLE", "").strip().lower() in ("1", "true", "yes")
     if not allow_multiple and not acquire_single_instance_lock():
-        target_port = 5155
+        target_port = 5156
         try:
             port_file = os.path.join("logs", ".active_web_port")
             if os.path.exists(port_file):
@@ -60,9 +60,9 @@ def main():
                     target_port = int(pf.read().strip())
         except Exception:
             try:
-                target_port = getattr(AppConfig().network, "web_ui_port", 5155) or 5155
+                target_port = getattr(AppConfig().network, "web_ui_port", 5156) or 5156
             except Exception:
-                target_port = 5155
+                target_port = 5156
         try:
             webbrowser.open(f"http://localhost:{target_port}")
         except Exception:
@@ -76,12 +76,12 @@ def main():
             break
 
     config = AppConfig(config_file)
-    web_port = getattr(config.network, "web_ui_port", 5155) or 5155
+    web_port = getattr(config.network, "web_ui_port", 5156) or 5156
     quiet_mode = "--quiet" in sys.argv or "-q" in sys.argv or not getattr(config.log, "console_logging", True)
 
     if not quiet_mode:
         print("=" * 75)
-        print("  Navy Hospital - Dialab Autolyser 250 Middleware & HHIMS Bridge")
+        print("  Navy Hospital - Dialab Autolyser 450 Middleware & HHIMS Bridge")
         print("=" * 75)
         print(f"  Primary Interface:   RS-232 Serial Port ({config.serial.port} @ {config.serial.baudrate} bps)")
         print(f"  Secondary Socket:    TCP/IP Listener ({config.network.host}:{config.network.port})")
@@ -108,7 +108,7 @@ def main():
 
     # 3. Handle graceful shutdown
     def handle_sig(sig, frame):
-        print("\nShutdown signal received. Stopping Dialab Autolyser 250 Navy Bridge...")
+        print("\nShutdown signal received. Stopping Dialab Autolyser 450 Navy Bridge...")
         bridge.stop()
         sys.exit(0)
 
@@ -137,8 +137,8 @@ if __name__ == "__main__":
             import ctypes
             ctypes.windll.user32.MessageBoxW(
                 0,
-                f"Autolyser 250 Navy Bridge Error:\n\n{e}\n\nFull details written to crash.log",
-                "Dialab Autolyser 250 — Navy Hospital Bridge",
+                f"Autolyser 450 Navy Bridge Error:\n\n{e}\n\nFull details written to crash.log",
+                "Dialab Autolyser 450 — Navy Hospital Bridge",
                 0x10
             )
         except Exception:

@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dialab Autolyser 250 — Navy Hospital HHIMS Bridge</title>
+  <title>Dialab Autolyser 450 — Navy Hospital HHIMS Bridge</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2.3">
+  <link rel="stylesheet" href="style.css?v=2.4">
 </head>
 <body>
 
@@ -16,7 +16,7 @@
     <div class="brand-section">
       <div class="brand-icon">🔬</div>
       <div>
-        <div class="brand-title">Dialab Autolyser 250 Bridge</div>
+        <div class="brand-title">Dialab Autolyser 450 Bridge</div>
         <div class="brand-subtitle">
           <span>Navy Hospital HHIMS Integration</span>
           <span style="color: var(--text-muted)">•</span>
@@ -31,18 +31,18 @@
     <div class="status-pills">
       <div class="pill" title="RS-232 Serial COM Port">
         <span class="dot online pulse" id="header-serial-dot"></span>
-        <span>COM: <strong id="header-serial-port" style="color: var(--accent-cyan);">COM3</strong> (<span id="header-serial-baud">9600</span>)</span>
+        <span>COM: <strong id="header-serial-port" style="color: var(--accent-cyan);">COM2</strong> (<span id="header-serial-baud">9600</span>)</span>
       </div>
       <div class="pill" title="TCP/IP Network Listener">
         <span class="dot online pulse" id="header-tcp-dot"></span>
-        <span>TCP: <strong id="header-tcp-port" style="color: var(--accent-blue);">0.0.0.0:5002</strong></span>
+        <span>TCP: <strong id="header-tcp-port" style="color: var(--accent-blue);">0.0.0.0:5001</strong></span>
       </div>
       <div class="pill">
         <span class="dot online" id="header-db-dot"></span>
         <span id="header-db-status">MySQL: Ready</span>
       </div>
       <div class="pill">
-        <span>Machine: <strong id="header-machine-id" style="color: var(--accent-cyan);">AL250</strong></span>
+        <span>Machine: <strong id="header-machine-id" style="color: var(--accent-cyan);">AL450</strong></span>
       </div>
       <button id="header-admin-btn" class="btn btn-secondary btn-sm" onclick="app.handleAdminHeaderClick()" title="Unlock administrator settings with PIN">
         🔒 Admin Locked
@@ -84,7 +84,7 @@
             <strong style="font-size: 0.95rem; color: #ffffff;">Serial COM Only</strong>
           </div>
           <p style="font-size: 0.75rem; color: var(--text-secondary); line-height: 1.35;">
-            Direct cable connection to Dialab Autolyser 250 RS-232 port. Disables TCP socket.
+            Direct cable connection to Dialab Autolyser 450 RS-232 port. Disables TCP socket.
           </p>
         </div>
 
@@ -117,7 +117,7 @@
             <div style="display: flex; gap: 0.4rem; align-items: center; margin-top: 0.35rem;">
               <select id="quick-com-port" class="form-select" style="width: 110px; font-weight: 600; background: #0f172a; border-color: var(--accent-cyan);">
                 <option value="COM1">COM1</option>
-                <option value="COM2">COM2</option>
+                <option value="COM2" selected>COM2</option>
                 <option value="COM3">COM3</option>
                 <option value="COM4">COM4</option>
                 <option value="COM5">COM5</option>
@@ -144,7 +144,7 @@
             <div style="display: flex; gap: 0.4rem; align-items: center; margin-top: 0.35rem;">
               <input type="text" id="quick-tcp-host" class="form-input" value="0.0.0.0" style="width: 115px; font-weight: 600; background: #0f172a; text-align: center; border-color: var(--accent-blue);">
               <span style="color: var(--text-muted); font-weight: 700;">:</span>
-              <input type="number" id="quick-tcp-port" class="form-input" value="5002" style="width: 80px; font-weight: 600; background: #0f172a; text-align: center; border-color: var(--accent-blue);">
+              <input type="number" id="quick-tcp-port" class="form-input" value="5001" style="width: 80px; font-weight: 600; background: #0f172a; text-align: center; border-color: var(--accent-blue);">
               <button class="btn btn-primary btn-sm" id="quick-btn-toggle-tcp" onclick="app.toggleInterface('tcp')" title="Click button to toggle TCP Socket Listener">🌐 Toggle TCP</button>
             </div>
           </div>
@@ -252,7 +252,7 @@
                 </tr>
               </thead>
               <tbody id="live-results-tbody">
-                <tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 2rem;">Awaiting transmissions from Dialab Autolyser 250...</td></tr>
+                <tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 2rem;">Awaiting transmissions from Dialab Autolyser 450...</td></tr>
               </tbody>
             </table>
           </div>
@@ -267,11 +267,11 @@
             <div style="display: flex; flex-direction: column; gap: 0.6rem; font-size: 0.85rem;">
               <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(15, 23, 42, 0.6); padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--border-color);">
                 <span>🔌 <strong>RS-232 COM Port:</strong></span>
-                <span id="dash-com-badge" class="badge badge-normal">Active (COM3 @ 9600)</span>
+                <span id="dash-com-badge" class="badge badge-normal">Active (COM2 @ 9600)</span>
               </div>
               <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(15, 23, 42, 0.6); padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--border-color);">
                 <span>🌐 <strong>TCP/IP Socket:</strong></span>
-                <span id="dash-tcp-badge" class="badge badge-completed">Listening (0.0.0.0:5002)</span>
+                <span id="dash-tcp-badge" class="badge badge-completed">Listening (0.0.0.0:5001)</span>
               </div>
               <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(15, 23, 42, 0.6); padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--border-color);">
                 <span>🗄️ <strong>HHIMS MariaDB:</strong></span>
@@ -315,7 +315,7 @@
           </div>
         </div>
         <div id="dashboard-logs-container" class="terminal-box" style="height: 240px;">
-          Connecting to Dialab Autolyser 250 Navy Middleware Service logs...
+          Connecting to Dialab Autolyser 450 Navy Middleware Service logs...
         </div>
       </div>
     </section>
@@ -331,13 +331,13 @@
               🔄 Live Bidirectional Host Query Worklist
             </h2>
             <p style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.25rem;">
-              When the MLT enters or scans a Specimen ID on the Dialab Autolyser 250 screen, the analyzer automatically queries Navy HHIMS and selects all doctor-ordered tests.
+              When the MLT enters or scans a Specimen ID on the Dialab Autolyser 450 screen, the analyzer automatically queries Navy HHIMS and selects all doctor-ordered tests.
             </p>
           </div>
           <div style="display: flex; gap: 0.5rem; align-items: center;">
             <span class="badge badge-completed">● Host Query Active</span>
             <span class="badge badge-normal">ASTM E1394 Standard</span>
-            <span class="badge badge-low" id="wl-machine-badge">Machine: AL250</span>
+            <span class="badge badge-low" id="wl-machine-badge">Machine: AL450</span>
           </div>
         </div>
       </div>
@@ -360,7 +360,7 @@
               <button class="btn btn-primary" onclick="app.queryWorklistManual()" style="white-space: nowrap; padding: 0.6rem 1.1rem;">
                 🔍 Query Worklist
               </button>
-              <button class="btn btn-success" onclick="app.simulateBarcodeScan()" style="white-space: nowrap; padding: 0.6rem 1.1rem;" title="Sends a live ASTM Q| Host Query over TCP and verifies what tests Autolyser 250 auto-ticks">
+              <button class="btn btn-success" onclick="app.simulateBarcodeScan()" style="white-space: nowrap; padding: 0.6rem 1.1rem;" title="Sends a live ASTM Q| Host Query over TCP and verifies what tests Autolyser 450 auto-ticks">
                 📡 Simulate Barcode Scan (ASTM Q|)
               </button>
             </div>
@@ -410,10 +410,10 @@
             <div id="wl-res-unmapped-warning" style="display: none; margin-bottom: 1rem; padding: 0.65rem 0.85rem; border-radius: 0.5rem; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); color: #fbbf24; font-size: 0.82rem;">
             </div>
 
-            <!-- Visual Dialab Autolyser 250 Auto-Ticked Tests Checklist -->
+            <!-- Visual Dialab Autolyser 450 Auto-Ticked Tests Checklist -->
             <div id="wl-autotick-panel" style="margin-bottom: 1.25rem;">
               <span style="font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); display: block; margin-bottom: 0.6rem;">
-                ☑️ Autolyser 250 Auto-Ticked Tests (Automatically Selected on Scan):
+                ☑️ Autolyser 450 Auto-Ticked Tests (Automatically Selected on Scan):
               </span>
               <div id="wl-res-tests-container" style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
                 <!-- Test checkboxes populated dynamically -->
@@ -483,7 +483,7 @@
               <button class="btn btn-secondary btn-sm" onclick="app.loadWorklistHistory()">🔄 Refresh</button>
             </div>
             <p style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.75rem;">
-              Queries received from Dialab Autolyser 250 when an MLT types or scans a sample:
+              Queries received from Dialab Autolyser 450 when an MLT types or scans a sample:
             </p>
             <div class="table-responsive" style="max-height: 260px; overflow-y: auto;">
               <table class="data-table" style="font-size: 0.78rem;">
@@ -499,7 +499,7 @@
                   </tr>
                 </thead>
                 <tbody id="worklist-history-tbody">
-                  <tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Awaiting Host Queries from Dialab Autolyser 250...</td></tr>
+                  <tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Awaiting Host Queries from Dialab Autolyser 450...</td></tr>
                 </tbody>
               </table>
             </div>
@@ -567,10 +567,10 @@
             <h3 class="panel-title" style="margin-bottom: 0.75rem; font-size: 0.95rem;">💡 How MLTs Use Bidirectional Worklist</h3>
             <ol style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.6; padding-left: 1.25rem;">
               <li>Doctor orders tests in Navy HHIMS (e.g. Urea, Creatinine, SGPT, Glucose).</li>
-              <li>MLT places sample tube in Autolyser 250 rotor with barcode (e.g. <code>261186</code>).</li>
-              <li>On Autolyser 250 screen (<strong>Sample Programming</strong>), MLT types or scans <code>261186</code>.</li>
-              <li>Autolyser 250 sends ASTM query <code>Q|1|^261186...</code> to this bridge.</li>
-              <li>Bridge returns doctor's ordered tests; Autolyser 250 <strong>auto-selects the ordered tests</strong> on screen!</li>
+              <li>MLT places sample tube in Autolyser 450 rotor with barcode (e.g. <code>261186</code>).</li>
+              <li>On Autolyser 450 screen (<strong>Sample Programming</strong>), MLT types or scans <code>261186</code>.</li>
+              <li>Autolyser 450 sends ASTM query <code>Q|1|^261186...</code> to this bridge.</li>
+              <li>Bridge returns doctor's ordered tests; Autolyser 450 <strong>auto-selects the ordered tests</strong> on screen!</li>
               <li>MLT presses <strong>Start</strong> — results automatically push back to Navy HHIMS when complete.</li>
             </ol>
           </div>
@@ -638,11 +638,11 @@
           <div>
             <h2 class="panel-title">⚙️ Test Code Mapping Rules (lims_mapping)</h2>
             <p style="font-size: 0.85rem; color: var(--text-secondary);">
-              Maps Dialab Autolyser 250 Machine Codes to Navy HHIMS LABIDs with Decimal Precision and Linearity Ranges.
+              Maps Dialab Autolyser 450 Machine Codes to Navy HHIMS LABIDs with Decimal Precision and Linearity Ranges.
             </p>
           </div>
           <div style="display: flex; gap: 0.5rem; align-items: center;">
-            <button class="btn btn-secondary" onclick="app.loadPresetMappings()" title="Load all 23 official Navy Hospital Dialab Autolyser 250 mappings">
+            <button class="btn btn-secondary" onclick="app.loadPresetMappings()" title="Load all 23 official Navy Hospital Dialab Autolyser 450 mappings">
               ✨ Load Preset Mappings
             </button>
             <button class="btn btn-success" onclick="app.openMappingModal()">
@@ -712,7 +712,7 @@
     <!-- TAB 5: Analyzer Simulator -->
     <section id="tab-simulator" class="tab-content" style="display: none;">
       <div class="glass-panel">
-        <h2 class="panel-title" style="margin-bottom: 0.5rem;">🚀 Interactive Dialab Autolyser 250 Simulator</h2>
+        <h2 class="panel-title" style="margin-bottom: 0.5rem;">🚀 Interactive Dialab Autolyser 450 Simulator</h2>
         <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1.5rem;">
           Simulate arbitrary ASTM E1394 patient orders and biochemistry results over TCP/IP or Serial COM Port.
         </p>
@@ -721,7 +721,7 @@
           <div>
             <label style="font-size: 0.8rem; color: var(--text-secondary);">Target Channel</label>
             <select id="sim-channel" class="form-select" style="width: 100%; margin-top: 0.25rem;">
-              <option value="tcp">TCP Network Socket (0.0.0.0:5002)</option>
+              <option value="tcp">TCP Network Socket (0.0.0.0:5001)</option>
               <option value="serial">RS-232 Serial COM Port</option>
             </select>
           </div>
@@ -779,7 +779,7 @@
             <button class="btn btn-secondary btn-sm" onclick="app.scanComPorts()">🔄 Scan Ports</button>
           </div>
           <p style="font-size: 0.825rem; color: var(--text-secondary); margin-bottom: 1rem;">
-            Physical RS-232 or USB-to-Serial cable connection to Dialab Autolyser 250.
+            Physical RS-232 or USB-to-Serial cable connection to Dialab Autolyser 450.
           </p>
 
           <form id="serial-form" onsubmit="app.saveSerialSettings(event)" style="display: flex; flex-direction: column; gap: 0.75rem;">
@@ -799,7 +799,7 @@
 
             <div>
               <label style="font-size: 0.75rem; color: var(--text-secondary);">Target COM Port Name</label>
-              <input type="text" id="serial-port-name" class="form-input" value="COM3" style="width: 100%; text-transform: uppercase;" required>
+              <input type="text" id="serial-port-name" class="form-input" value="COM2" style="width: 100%; text-transform: uppercase;" required>
             </div>
 
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
@@ -855,7 +855,7 @@
             <h2 class="panel-title">🌐 TCP/IP Network Socket Setup</h2>
           </div>
           <p style="font-size: 0.825rem; color: var(--text-secondary); margin-bottom: 1rem;">
-            LAN Ethernet / TCP/IP socket connection from Dialab Autolyser 250.
+            LAN Ethernet / TCP/IP socket connection from Dialab Autolyser 450.
           </p>
 
           <form id="network-form" onsubmit="app.saveNetworkSettings(event)" style="display: flex; flex-direction: column; gap: 0.75rem;">
@@ -866,7 +866,7 @@
 
             <div>
               <label style="font-size: 0.75rem; color: var(--text-secondary);">ASTM TCP Listener Port</label>
-              <input type="number" id="net-port" class="form-input" value="5002" min="1024" max="65535" style="width: 100%;" required>
+              <input type="number" id="net-port" class="form-input" value="5001" min="1024" max="65535" style="width: 100%;" required>
             </div>
 
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
@@ -1055,7 +1055,7 @@
   <footer style="margin-top: 2rem; padding: 1.25rem 2rem; text-align: center; border-top: 1px solid var(--border-color); color: var(--text-secondary); font-size: 0.825rem; background: rgba(15, 23, 42, 0.9);">
     <div style="display: flex; justify-content: space-between; align-items: center; max-width: 1600px; margin: 0 auto; flex-wrap: wrap; gap: 1rem;">
       <div style="display: flex; align-items: center; gap: 0.5rem;">
-        <span style="font-weight: 700; color: var(--accent-cyan);">Dialab Autolyser 250 HHIMS Middleware Bridge</span>
+        <span style="font-weight: 700; color: var(--accent-cyan);">Dialab Autolyser 450 HHIMS Middleware Bridge</span>
         <span>• Navy Hospital Edition</span>
       </div>
       <div>
@@ -1115,7 +1115,7 @@
         <div style="display: flex; align-items: center; gap: 0.5rem;">
           <input type="checkbox" id="map-allow-order" checked style="width: 16px; height: 16px;">
           <label for="map-allow-order" style="font-size: 0.82rem; color: var(--text-secondary); cursor: pointer;">
-            Allow Order Download (Auto-tick on Autolyser 250 Barcode Scan; uncheck for calculated/alias tests)
+            Allow Order Download (Auto-tick on Autolyser 450 Barcode Scan; uncheck for calculated/alias tests)
           </label>
         </div>
 
@@ -1150,6 +1150,6 @@
   <!-- Toast Notifications Container -->
   <div id="toast-container" class="toast-container"></div>
 
-  <script src="app.js?v=2.3"></script>
+  <script src="app.js?v=2.4"></script>
 </body>
 </html>

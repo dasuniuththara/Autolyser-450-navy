@@ -1,5 +1,5 @@
 """
-Configuration Module for Dialab Autolyser 250 Integration Bridge
+Configuration Module for Dialab Autolyser 450 Integration Bridge
 Navy Hospital HHIMS Middleware Integration Specification
 """
 
@@ -105,8 +105,8 @@ class DatabaseConfig:
 class NetworkConfig:
     enabled: bool = True
     host: str = "0.0.0.0"
-    port: int = 5002
-    web_ui_port: int = 5155
+    port: int = 5001
+    web_ui_port: int = 5156
     web_ui_host: str = "127.0.0.1"
     timeout: int = 30
     handshake_timeout: float = 2.0
@@ -126,7 +126,7 @@ class SecurityConfig:
 @dataclass
 class SerialConfig:
     enabled: bool = True
-    port: str = "COM3"
+    port: str = "COM2"
     baudrate: int = 9600
     bytesize: int = 8
     parity: str = "N"          # 'N', 'E', 'O', 'M', 'S'
@@ -138,15 +138,15 @@ class SerialConfig:
 
 @dataclass
 class AnalyzerConfig:
-    machine_id: str = "AL250"
-    name: str = "Dialab Autolyser 250 Biochemistry Analyzer"
+    machine_id: str = "AL450"
+    name: str = "Dialab Autolyser 450 Biochemistry Analyzer"
     location: str = "Navy Hospital Biochemistry Lab"
 
 
 @dataclass
 class LogConfig:
     log_level: str = "INFO"
-    log_file: str = "logs/autolyser250_navy.log"
+    log_file: str = "logs/autolyser450_navy.log"
     max_bytes: int = 10485760
     backup_count: int = 10
     console_logging: bool = True
@@ -172,7 +172,7 @@ class HostQueryConfig:
     action_code: str = "N"
     report_type: str = "Q"
     protocol_version: str = "LIS2-A"
-    sender_name: str = "Autolyser250Bridge"
+    sender_name: str = "Autolyser450Bridge"
     frame_mode: str = "AUTO"           # AUTO, MULTI_FRAME, SINGLE_FRAME
     no_order_mode: str = "L_I"         # L_I (L|1|I) or O_Y (O|...|Y)
     exclude_completed_items: bool = False
@@ -308,7 +308,7 @@ class AppConfig:
                 self.host_query.action_code = _get_str(sec, "action_code", self.host_query.action_code).upper()[:1] or "N"
                 self.host_query.report_type = _get_str(sec, "report_type", self.host_query.report_type).upper()[:1] or "Q"
                 self.host_query.protocol_version = _get_str(sec, "protocol_version", self.host_query.protocol_version) or "LIS2-A"
-                self.host_query.sender_name = _get_str(sec, "sender_name", self.host_query.sender_name) or "Autolyser250Bridge"
+                self.host_query.sender_name = _get_str(sec, "sender_name", self.host_query.sender_name) or "Autolyser450Bridge"
                 self.host_query.frame_mode = _get_str(sec, "frame_mode", self.host_query.frame_mode).upper() or "AUTO"
                 self.host_query.no_order_mode = _get_str(sec, "no_order_mode", self.host_query.no_order_mode).upper() or "L_I"
                 self.host_query.exclude_completed_items = _get_bool(sec, "exclude_completed_items", self.host_query.exclude_completed_items)

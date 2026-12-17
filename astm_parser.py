@@ -350,12 +350,12 @@ class ASTMParser:
         action_code: str = "N",
         report_type: str = "Q",
         protocol_version: str = "LIS2-A",
-        sender_name: str = "Autolyser250Bridge",
+        sender_name: str = "Autolyser450Bridge",
         no_order_mode: str = "L_I",
         max_frame_len: int = 240
     ) -> List[bytes]:
         r"""
-        Constructs standard ASTM E1381/E1394/LIS2-A response frames for Dialab Autolyser 250 worklist auto-population:
+        Constructs standard ASTM E1381/E1394/LIS2-A response frames for Dialab Autolyser 450 worklist auto-population:
         - Header (H)
         - Patient (P)
         - Order (O) with repeated test codes: ^^^TEST1\^^^TEST2\...
@@ -413,7 +413,7 @@ class ASTMParser:
         action_code: str = "N",
         report_type: str = "Q",
         protocol_version: str = "LIS2-A",
-        sender_name: str = "Autolyser250Bridge",
+        sender_name: str = "Autolyser450Bridge",
         no_order_mode: str = "L_I",
         max_frame_len: int = 240
     ) -> List[bytes]:
