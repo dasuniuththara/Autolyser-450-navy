@@ -1,0 +1,55 @@
+================================================================================
+  DIALAB AUTOLYSER 250 — NAVY HOSPITAL HHIMS BRIDGE
+  Same-Day Installation & Security Guide (DU Works)
+================================================================================
+
+1. INSTALL FOLDER
+   Copy this entire folder onto the Autolyser 250 Lab PC, then double-click:
+     1-CLICK_INSTALL.bat
+   This installs cleanly into C:\Autolyser_250_Navy_Bridge, opens Windows
+   Firewall port 5002 for analyzer TCP, creates Desktop & Start Menu shortcuts
+   named "Dialab Autolyser 250 - Navy HHIMS Bridge", and launches the bridge.
+
+   The Web UI is bundled inside the compiled .exe and bound strictly to
+   127.0.0.1:5155 (localhost-only) so LAN/Wi-Fi users cannot access it.
+
+2. ADMIN PIN PROTECTION (CHANGE ON FIRST LOGIN)
+   - Default Admin PIN: 250450
+   - Routine monitoring, CSV export, worklist queries, and manual Sync/Push work
+     immediately for MLTs.
+   - Changing COM/TCP ports, Database settings, or Test Mappings requires
+     clicking "Admin Locked" in the top bar and entering the Admin PIN.
+   - After unlocking, go to "TCP/IP, Serial & DB Settings" -> "Admin Security
+     & PIN Lock" to change the PIN immediately.
+
+3. CONNECT AUTOLYSER 250 (RS-232 SERIAL OR TCP/IP)
+   - RS-232 Serial (Default): Plug the RS-232 / USB-to-Serial cable into the
+     Lab PC. Check Windows Device Manager -> Ports (COM & LPT) for the active
+     COM port (configured default: COM3 @ 9600 bps, 8-N-1).
+   - Unlock with the Admin PIN, click "Scan" on the COM bar if needed, and
+     click "Apply Config".
+   - TCP/IP Network (Dual Mode already active): Analyzer connects to this PC's
+     IP on TCP port 5002. If blocked by firewall, right-click
+     OPEN_FIREWALL_PORTS.bat -> Run as administrator.
+
+4. VERIFY NAVY HOSPITAL HHIMS DATABASE CONNECTION
+   Preloaded Navy HHIMS settings (encrypted in config.ini):
+     Host:     10.40.3.52
+     Port:     3306
+     Database: hhims_navy_new   (alternate preset: lab_intergration / 10.43.3.52)
+     User:     lab_analyzer
+     Password: (Encrypted)
+     Machine:  AL250
+
+   Open the Web UI at http://localhost:5155 -> go to "TCP/IP, Serial & DB Settings"
+   -> click "Test DB Connection" to verify live connectivity to 10.40.3.52:3306/hhims_navy_new.
+   Clicking "Save Database Settings" on the hospital PC re-encrypts the password
+   with Windows DPAPI bound specifically to that PC.
+
+5. VERIFY THE 23 PRELOADED DIALAB AUTOLYSER 250 MAPPINGS
+   Open "Test Mappings (lims_mapping)" to view all 23 Navy Dialab mappings:
+   ALB=33, ALPI=36, AMYI=42, BIDD=77, BILT=137, CAAS=138, CHO=139, CK=66,
+   CREE=71, CRP=68, CRPN=68, GGT=86, GLU=80 (auto-handles 125/128), GOT=49,
+   GPT=39, HDL=90, LDLC=141, PHO=121, PT=1081, TCR=142, TRI=144, UAT=149,
+   URE=1080.
+================================================================================

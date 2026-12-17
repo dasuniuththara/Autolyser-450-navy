@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+ENV/
+build/
+dist/
+dist_electron/
+*.egg-info/
+
+# Embedded runtimes & Node modules
+node_modules/
+py37_embed_win32/
+
+# Large compiled binaries & packages
+*.exe
+*.zip
+
+# Logs & temp files
+*.log
+logs/
+*.tmp
+proc.txt
+dump_tabs.txt
+
+# Databases (local state)
+bridge_local.db
+
+# Local environment overrides
+.env
+
+# OS & IDEs
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

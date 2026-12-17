@@ -1,0 +1,1155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dialab Autolyser 250 — Navy Hospital HHIMS Bridge</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=2.3">
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="app-header">
+    <div class="brand-section">
+      <div class="brand-icon">🔬</div>
+      <div>
+        <div class="brand-title">Dialab Autolyser 250 Bridge</div>
+        <div class="brand-subtitle">
+          <span>Navy Hospital HHIMS Integration</span>
+          <span style="color: var(--text-muted)">•</span>
+          <span style="color: var(--accent-blue)">ASTM E1381/E1394 Engine</span>
+          <span style="color: var(--text-muted)">•</span>
+          <span style="color: var(--accent-emerald); font-weight: 700;">DU Works</span>
+        </div>
+      </div>
+    </div>
+
+
+    <div class="status-pills">
+      <div class="pill" title="RS-232 Serial COM Port">
+        <span class="dot online pulse" id="header-serial-dot"></span>
+        <span>COM: <strong id="header-serial-port" style="color: var(--accent-cyan);">COM3</strong> (<span id="header-serial-baud">9600</span>)</span>
+      </div>
+      <div class="pill" title="TCP/IP Network Listener">
+        <span class="dot online pulse" id="header-tcp-dot"></span>
+        <span>TCP: <strong id="header-tcp-port" style="color: var(--accent-blue);">0.0.0.0:5002</strong></span>
+      </div>
+      <div class="pill">
+        <span class="dot online" id="header-db-dot"></span>
+        <span id="header-db-status">MySQL: Ready</span>
+      </div>
+      <div class="pill">
+        <span>Machine: <strong id="header-machine-id" style="color: var(--accent-cyan);">AL250</strong></span>
+      </div>
+      <button id="header-admin-btn" class="btn btn-secondary btn-sm" onclick="app.handleAdminHeaderClick()" title="Unlock administrator settings with PIN">
+        🔒 Admin Locked
+      </button>
+      <button class="btn btn-secondary btn-sm" onclick="app.refreshAll()">
+        🔄 Refresh
+      </button>
+    </div>
+  </header>
+
+  <main class="main-wrapper">
+
+    <!-- Interactive Hardware & Network Mode Control Panel -->
+    <div class="glass-panel" style="margin-bottom: 1.5rem; background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.9)); border: 1px solid var(--border-glow); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4); padding: 1.25rem 1.5rem;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h3 style="font-size: 0.95rem; font-weight: 700; color: #f8fafc; display: flex; align-items: center; gap: 0.5rem; text-transform: uppercase; letter-spacing: 0.05em;">
+          🎛️ Active Interface Selection & Listener Controls
+        </h3>
+        <span style="font-size: 0.75rem; color: var(--text-secondary);">Select mode or control hardware serial and TCP sockets individually</span>
+      </div>
+
+      <!-- Mode Cards Grid -->
+      <div class="mode-card-grid">
+        <div class="mode-card" id="mode-card-dual" onclick="app.setInterfaceMode('DUAL')">
+          <span class="mode-card-badge badge-normal" id="badge-mode-dual">DEFAULT</span>
+          <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.35rem;">
+            <span style="font-size: 1.4rem;">⚡</span>
+            <strong style="font-size: 0.95rem; color: #ffffff;">Dual Mode</strong>
+          </div>
+          <p style="font-size: 0.75rem; color: var(--text-secondary); line-height: 1.35;">
+            Simultaneous ASTM data ingestion from RS-232 Serial COM Port and TCP/IP Socket.
+          </p>
+        </div>
+
+        <div class="mode-card" id="mode-card-serial" onclick="app.setInterfaceMode('SERIAL')">
+          <span class="mode-card-badge badge-low" id="badge-mode-serial">HARDWARE</span>
+          <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.35rem;">
+            <span style="font-size: 1.4rem;">🔌</span>
+            <strong style="font-size: 0.95rem; color: #ffffff;">Serial COM Only</strong>
+          </div>
+          <p style="font-size: 0.75rem; color: var(--text-secondary); line-height: 1.35;">
+            Direct cable connection to Dialab Autolyser 250 RS-232 port. Disables TCP socket.
+          </p>
+        </div>
+
+        <div class="mode-card" id="mode-card-tcp" onclick="app.setInterfaceMode('TCP')">
+          <span class="mode-card-badge badge-normal" id="badge-mode-tcp">NETWORK</span>
+          <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.35rem;">
+            <span style="font-size: 1.4rem;">🌐</span>
+            <strong style="font-size: 0.95rem; color: #ffffff;">TCP Socket Only</strong>
+          </div>
+          <p style="font-size: 0.75rem; color: var(--text-secondary); line-height: 1.35;">
+            Ethernet ASTM socket listener for hospital LAN network connections. Disables COM.
+          </p>
+        </div>
+      </div>
+
+      <!-- Quick Port & Host Configuration Bar -->
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; background: rgba(15, 23, 42, 0.6); padding: 0.85rem 1.25rem; border-radius: 0.75rem; border: 1px solid var(--border-color);">
+        
+        <!-- Hidden dropdown for legacy sync -->
+        <select id="quick-interface-mode" onchange="app.setInterfaceMode(this.value)" style="display: none;">
+          <option value="DUAL">DUAL</option>
+          <option value="SERIAL">SERIAL</option>
+          <option value="TCP">TCP</option>
+        </select>
+
+        <!-- COM Port Controls -->
+        <div style="display: flex; align-items: center; gap: 0.75rem;">
+          <div style="display: flex; flex-direction: column;">
+            <span style="font-size: 0.7rem; color: var(--accent-cyan); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;">🔌 RS-232 Serial COM Settings</span>
+            <div style="display: flex; gap: 0.4rem; align-items: center; margin-top: 0.35rem;">
+              <select id="quick-com-port" class="form-select" style="width: 110px; font-weight: 600; background: #0f172a; border-color: var(--accent-cyan);">
+                <option value="COM1">COM1</option>
+                <option value="COM2">COM2</option>
+                <option value="COM3">COM3</option>
+                <option value="COM4">COM4</option>
+                <option value="COM5">COM5</option>
+              </select>
+              <select id="quick-com-baud" class="form-select" style="width: 90px; font-weight: 600; background: #0f172a;">
+                <option value="9600">9600</option>
+                <option value="19200">19200</option>
+                <option value="38400">38400</option>
+                <option value="115200">115200</option>
+              </select>
+              <button class="btn btn-secondary btn-sm" onclick="app.scanComPorts()" title="Scan Windows for active COM ports">🔍 Scan</button>
+              <button class="btn btn-primary btn-sm" id="quick-btn-toggle-com" onclick="app.toggleInterface('serial')" title="Click button to toggle Serial COM Port">🔌 Toggle COM</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Divider -->
+        <div style="width: 1px; height: 38px; background: var(--border-color);"></div>
+
+        <!-- TCP Port Controls -->
+        <div style="display: flex; align-items: center; gap: 0.75rem;">
+          <div style="display: flex; flex-direction: column;">
+            <span style="font-size: 0.7rem; color: var(--accent-blue); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;">🌐 TCP/IP ASTM Listener Settings</span>
+            <div style="display: flex; gap: 0.4rem; align-items: center; margin-top: 0.35rem;">
+              <input type="text" id="quick-tcp-host" class="form-input" value="0.0.0.0" style="width: 115px; font-weight: 600; background: #0f172a; text-align: center; border-color: var(--accent-blue);">
+              <span style="color: var(--text-muted); font-weight: 700;">:</span>
+              <input type="number" id="quick-tcp-port" class="form-input" value="5002" style="width: 80px; font-weight: 600; background: #0f172a; text-align: center; border-color: var(--accent-blue);">
+              <button class="btn btn-primary btn-sm" id="quick-btn-toggle-tcp" onclick="app.toggleInterface('tcp')" title="Click button to toggle TCP Socket Listener">🌐 Toggle TCP</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Divider -->
+        <div style="width: 1px; height: 38px; background: var(--border-color);"></div>
+
+        <!-- Quick Actions -->
+        <div style="display: flex; align-items: center; gap: 0.5rem;">
+          <button class="btn btn-success" onclick="app.saveQuickInterfaceConfig()" style="padding: 0.6rem 1.1rem; font-weight: 700; font-size: 0.85rem; box-shadow: 0 0 15px rgba(16, 185, 129, 0.4);">
+            ⚡ Apply Config
+          </button>
+          <button class="btn btn-secondary" onclick="app.toggleInterface('all', 'reconnect')" style="padding: 0.6rem 1rem; font-weight: 700; font-size: 0.85rem;" title="Click button to reconnect all interface listeners">
+            🔄 Reconnect All
+          </button>
+        </div>
+
+      </div>
+    </div>
+
+
+    <!-- KPI Metric Cards -->
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-info">
+          <span class="kpi-label">Total Samples</span>
+          <span class="kpi-value" id="kpi-samples">0</span>
+        </div>
+        <div class="kpi-icon-wrap icon-blue">🧪</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-info">
+          <span class="kpi-label">Completed in HHIMS</span>
+          <span class="kpi-value" id="kpi-completed">0</span>
+        </div>
+        <div class="kpi-icon-wrap icon-emerald">✅</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-info">
+          <span class="kpi-label">Linearity Alerts</span>
+          <span class="kpi-value" id="kpi-linearity">0</span>
+        </div>
+        <div class="kpi-icon-wrap icon-amber">⚠️</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-info">
+          <span class="kpi-label">Unmapped Errors</span>
+          <span class="kpi-value" id="kpi-unmapped">0</span>
+        </div>
+        <div class="kpi-icon-wrap icon-rose">🛑</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-info">
+          <span class="kpi-label">ASTM Packets Logged</span>
+          <span class="kpi-value" id="kpi-packets">0</span>
+        </div>
+        <div class="kpi-icon-wrap icon-purple">📡</div>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="nav-tabs">
+      <button class="tab-btn active" onclick="app.switchTab('dashboard')">📊 Live Monitor</button>
+      <button class="tab-btn" onclick="app.switchTab('worklist')">🔄 Live Bidirectional Worklist</button>
+      <button class="tab-btn" onclick="app.switchTab('results')">📋 Specimen Results Hub</button>
+      <button class="tab-btn" onclick="app.switchTab('mappings')">⚙️ Test Mappings (lims_mapping)</button>
+      <button class="tab-btn" onclick="app.switchTab('astm')">📡 ASTM Protocol Inspector</button>
+      <button class="tab-btn" onclick="app.switchTab('connectivity')">🔌 Connectivity Log</button>
+      <button class="tab-btn" onclick="app.switchTab('simulator')">🚀 Analyzer Simulator</button>
+      <button class="tab-btn" onclick="app.switchTab('settings')">🔌 TCP/IP, Serial & DB Settings</button>
+    </nav>
+
+
+    <!-- TAB 1: Live Monitor & Dashboard -->
+    <section id="tab-dashboard" class="tab-content">
+      <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1.5rem;">
+        
+        <!-- Live Incoming Results Feed -->
+        <div class="glass-panel">
+          <div class="panel-header">
+            <h2 class="panel-title">⚡ Real-Time Specimen Feed</h2>
+            <div style="display: flex; align-items: center; gap: 0.6rem;">
+              <span style="font-size: 0.8rem; color: var(--text-secondary);">Auto-updates every 2s</span>
+              <button class="btn btn-success btn-sm" onclick="app.syncPendingNow()" title="Immediately push all queued PENDING results to Navy HHIMS">🚀 Push Pending to HHIMS Now</button>
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Barcode</th>
+                  <th>Patient HIN</th>
+                  <th>Test Code</th>
+                  <th>HHIMS LABID</th>
+                  <th>Raw Value</th>
+                  <th>Processed Value</th>
+                  <th>Linearity</th>
+                  <th>Status</th>
+                  <th>Time</th>
+                </tr>
+              </thead>
+              <tbody id="live-results-tbody">
+                <tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 2rem;">Awaiting transmissions from Dialab Autolyser 250...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Quick Actions & System Info -->
+        <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+          
+          <!-- Live Service Engine Status Card -->
+          <div class="glass-panel">
+            <h3 class="panel-title" style="margin-bottom: 0.75rem;">🔌 Interface & Database Connection Status</h3>
+            <div style="display: flex; flex-direction: column; gap: 0.6rem; font-size: 0.85rem;">
+              <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(15, 23, 42, 0.6); padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--border-color);">
+                <span>🔌 <strong>RS-232 COM Port:</strong></span>
+                <span id="dash-com-badge" class="badge badge-normal">Active (COM3 @ 9600)</span>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(15, 23, 42, 0.6); padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--border-color);">
+                <span>🌐 <strong>TCP/IP Socket:</strong></span>
+                <span id="dash-tcp-badge" class="badge badge-completed">Listening (0.0.0.0:5002)</span>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(15, 23, 42, 0.6); padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--border-color);">
+                <span>🗄️ <strong>HHIMS MariaDB:</strong></span>
+                <span id="dash-db-badge" class="badge badge-low">Checking...</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Simulator Trigger -->
+          <div class="glass-panel">
+            <h3 class="panel-title" style="margin-bottom: 1rem;">🚀 Quick Simulator Trigger</h3>
+            <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">
+              Dispatch realistic ASTM sample streams directly to the bridge:
+            </p>
+            <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+              <button class="btn btn-primary" onclick="app.triggerSimulation('normal')">
+                ▶️ Simulate Routine Patient (Normal)
+              </button>
+              <button class="btn btn-secondary" onclick="app.triggerSimulation('linearity_low')">
+                ⚠️ Simulate Low Linearity (Creatinine &lt; 0.10)
+              </button>
+              <button class="btn btn-secondary" onclick="app.triggerSimulation('linearity_high')">
+                ⚠️ Simulate High Linearity (ALT/GPT &gt; 600.0)
+              </button>
+              <button class="btn btn-danger" onclick="app.triggerSimulation('unmapped')">
+                🛑 Simulate Unmapped Test Code
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Live Service Logs Terminal Container on Dashboard -->
+      <div class="glass-panel" style="margin-top: 1.5rem;">
+        <div class="panel-header">
+          <h2 class="panel-title">📜 Live Engine Console & Startup Message Stream</h2>
+          <div style="display: flex; gap: 0.5rem; align-items: center;">
+            <span style="font-size: 0.75rem; color: var(--text-secondary);">Real-time log polling (every 2s)</span>
+            <button class="btn btn-secondary btn-sm" onclick="app.loadLogs()">🔄 Refresh Logs</button>
+          </div>
+        </div>
+        <div id="dashboard-logs-container" class="terminal-box" style="height: 240px;">
+          Connecting to Dialab Autolyser 250 Navy Middleware Service logs...
+        </div>
+      </div>
+    </section>
+
+
+    <!-- TAB: Live Bidirectional Worklist -->
+    <section id="tab-worklist" class="tab-content" style="display: none;">
+      <!-- Worklist Info Banner -->
+      <div class="glass-panel" style="margin-bottom: 1.5rem; background: linear-gradient(135deg, rgba(14, 165, 233, 0.12), rgba(99, 102, 241, 0.08)); border-left: 4px solid var(--accent-cyan);">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+          <div>
+            <h2 style="font-size: 1.25rem; font-weight: 700; color: #f8fafc; display: flex; align-items: center; gap: 0.5rem;">
+              🔄 Live Bidirectional Host Query Worklist
+            </h2>
+            <p style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.25rem;">
+              When the MLT enters or scans a Specimen ID on the Dialab Autolyser 250 screen, the analyzer automatically queries Navy HHIMS and selects all doctor-ordered tests.
+            </p>
+          </div>
+          <div style="display: flex; gap: 0.5rem; align-items: center;">
+            <span class="badge badge-completed">● Host Query Active</span>
+            <span class="badge badge-normal">ASTM E1394 Standard</span>
+            <span class="badge badge-low" id="wl-machine-badge">Machine: AL250</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Worklist Grid -->
+      <div style="display: grid; grid-template-columns: 1.3fr 1fr; gap: 1.5rem;">
+        
+        <!-- Left: Specimen Query Tester & Live Card -->
+        <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+          
+          <!-- Query Search Card -->
+          <div class="glass-panel">
+            <h3 class="panel-title" style="margin-bottom: 0.75rem;">🔍 Query HHIMS Worklist for Specimen</h3>
+            <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">
+              Type or scan any Lab Order ID to inspect doctor-ordered tests and test the bidirectional ASTM response:
+            </p>
+
+            <div style="display: flex; gap: 0.5rem; margin-bottom: 0.75rem; flex-wrap: wrap;">
+              <input type="text" id="worklist-search-input" class="form-input" placeholder="Enter Specimen / Barcode ID (e.g. D108, D102, E00)..." style="flex: 1; min-width: 220px; font-size: 1rem; font-weight: 600; font-family: var(--font-mono); text-transform: uppercase;">
+              <button class="btn btn-primary" onclick="app.queryWorklistManual()" style="white-space: nowrap; padding: 0.6rem 1.1rem;">
+                🔍 Query Worklist
+              </button>
+              <button class="btn btn-success" onclick="app.simulateBarcodeScan()" style="white-space: nowrap; padding: 0.6rem 1.1rem;" title="Sends a live ASTM Q| Host Query over TCP and verifies what tests Autolyser 250 auto-ticks">
+                📡 Simulate Barcode Scan (ASTM Q|)
+              </button>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--text-muted); flex-wrap: wrap;">
+              <span>Quick Test Samples:</span>
+              <button class="btn btn-secondary btn-sm" onclick="app.quickQueryWorklist('261186')">261186</button>
+              <button class="btn btn-secondary btn-sm" onclick="app.quickQueryWorklist('261370')">261370</button>
+              <button class="btn btn-secondary btn-sm" onclick="app.quickQueryWorklist('D108')">D108</button>
+              <button class="btn btn-secondary btn-sm" onclick="app.quickQueryWorklist('E00')">E00</button>
+            </div>
+          </div>
+
+          <!-- Query Results Card -->
+          <div class="glass-panel" id="worklist-result-card" style="display: none;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border-color); flex-wrap: wrap; gap: 0.5rem;">
+              <div>
+                <span style="font-size: 0.75rem; text-transform: uppercase; color: var(--text-muted); font-weight: 600; letter-spacing: 0.05em;">Specimen Order ID</span>
+                <div style="font-size: 1.4rem; font-weight: 700; font-family: var(--font-mono); color: var(--accent-cyan);" id="wl-res-sampleid">D108</div>
+              </div>
+              <div style="display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap;">
+                <span id="wl-res-source-badge" class="badge badge-normal" style="display: none;">HHIMS</span>
+                <span id="wl-res-sim-badge" class="badge badge-completed" style="display: none;">ASTM OK</span>
+                <div id="wl-res-badge">
+                  <span class="badge badge-completed">MATCHED IN HHIMS</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Patient Details -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.75rem; background: rgba(15, 23, 42, 0.6); padding: 0.85rem 1rem; border-radius: 0.5rem; border: 1px solid var(--border-color); margin-bottom: 1rem;">
+              <div>
+                <span style="font-size: 0.7rem; color: var(--text-muted); display: block;">Patient HIN:</span>
+                <strong style="font-size: 0.9rem; color: #f8fafc;" id="wl-res-hin">--</strong>
+              </div>
+              <div>
+                <span style="font-size: 0.7rem; color: var(--text-muted); display: block;">Patient Name:</span>
+                <strong style="font-size: 0.9rem; color: #f8fafc;" id="wl-res-name">--</strong>
+              </div>
+              <div>
+                <span style="font-size: 0.7rem; color: var(--text-muted); display: block;">DOB / Sex / Priority:</span>
+                <strong style="font-size: 0.85rem; color: var(--accent-cyan);" id="wl-res-demographics">--</strong>
+              </div>
+            </div>
+
+            <!-- Unmapped LABID Warning Banner -->
+            <div id="wl-res-unmapped-warning" style="display: none; margin-bottom: 1rem; padding: 0.65rem 0.85rem; border-radius: 0.5rem; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); color: #fbbf24; font-size: 0.82rem;">
+            </div>
+
+            <!-- Visual Dialab Autolyser 250 Auto-Ticked Tests Checklist -->
+            <div id="wl-autotick-panel" style="margin-bottom: 1.25rem;">
+              <span style="font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); display: block; margin-bottom: 0.6rem;">
+                ☑️ Autolyser 250 Auto-Ticked Tests (Automatically Selected on Scan):
+              </span>
+              <div id="wl-res-tests-container" style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                <!-- Test checkboxes populated dynamically -->
+              </div>
+            </div>
+
+            <!-- Raw ASTM Worklist Transmission Frame Inspector -->
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+                <span style="font-size: 0.75rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase;">
+                  📡 Raw ASTM E1381/E1394 Response Frames Sent to Analyzer:
+                </span>
+                <span style="font-size: 0.75rem; color: var(--accent-cyan); font-family: var(--font-mono);">H → P → O → L</span>
+              </div>
+              <div id="wl-res-raw-frames" class="terminal-box" style="height: 140px; font-size: 0.75rem; background: #030712; padding: 0.75rem;">
+                No ASTM frames generated yet.
+              </div>
+            </div>
+          </div>
+
+          <!-- Local Bench-Test Worklist Orders (Offline / Commissioning Helper) -->
+          <div class="glass-panel">
+            <div class="panel-header">
+              <div>
+                <h3 class="panel-title">🧪 Local Bench-Test Worklist Orders</h3>
+                <p style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 0.2rem;">
+                  Fallback orders stored in local SQLite for barcode scan commissioning without live HHIMS orders.
+                </p>
+              </div>
+              <button class="btn btn-secondary btn-sm" onclick="app.loadLocalWorklistOrders()">🔄 Refresh</button>
+            </div>
+
+            <form id="local-order-form" onsubmit="app.saveLocalWorklistOrder(event)" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; margin-bottom: 1rem;">
+              <input type="text" id="lo-sample-id" class="form-input" placeholder="Barcode (e.g. 261186)" style="text-transform: uppercase; font-family: var(--font-mono);" required>
+              <input type="text" id="lo-test-codes" class="form-input" placeholder="Tests (e.g. GLU,GOT,GPT,CREE,URE)" style="text-transform: uppercase; font-family: var(--font-mono);" required>
+              <input type="text" id="lo-hin" class="form-input" placeholder="Patient HIN (optional)">
+              <input type="text" id="lo-name" class="form-input" placeholder="Patient Name (optional)">
+              <button type="submit" class="btn btn-primary btn-sm">➕ Save Local Order</button>
+            </form>
+
+            <div class="table-responsive" style="max-height: 200px; overflow-y: auto;">
+              <table class="data-table" style="font-size: 0.78rem;">
+                <thead>
+                  <tr>
+                    <th>Barcode</th>
+                    <th>Auto-Tick Tests</th>
+                    <th>Patient</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="local-orders-tbody">
+                  <tr><td colspan="4" style="text-align: center; color: var(--text-muted); padding: 1rem;">No local bench-test orders configured.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Right: Real-time Host Query Traffic, Settings & MLT Guide -->
+        <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+          
+          <!-- Recent Host Queries Stream -->
+          <div class="glass-panel">
+            <div class="panel-header">
+              <h3 class="panel-title">📡 Real-Time Host Query Stream</h3>
+              <button class="btn btn-secondary btn-sm" onclick="app.loadWorklistHistory()">🔄 Refresh</button>
+            </div>
+            <p style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.75rem;">
+              Queries received from Dialab Autolyser 250 when an MLT types or scans a sample:
+            </p>
+            <div class="table-responsive" style="max-height: 260px; overflow-y: auto;">
+              <table class="data-table" style="font-size: 0.78rem;">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Ch</th>
+                    <th>Barcode</th>
+                    <th>Auto-Ticked Tests</th>
+                    <th>Source</th>
+                    <th>Status</th>
+                    <th>Latency</th>
+                  </tr>
+                </thead>
+                <tbody id="worklist-history-tbody">
+                  <tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Awaiting Host Queries from Dialab Autolyser 250...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Bidirectional Host Query Protocol Settings -->
+          <div class="glass-panel">
+            <h3 class="panel-title" style="margin-bottom: 0.75rem; font-size: 0.95rem;">⚙️ Bidirectional Host Query Settings</h3>
+            <form id="host-query-form" onsubmit="app.saveHostQuerySettings(event)" style="display: flex; flex-direction: column; gap: 0.65rem; font-size: 0.82rem;">
+              <div style="display: flex; align-items: center; gap: 0.5rem;">
+                <input type="checkbox" id="hq-enabled" checked style="width: 15px; height: 15px;">
+                <label for="hq-enabled" style="font-weight: 600;">Enable Bidirectional Host Query (Q| Auto-Response)</label>
+              </div>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
+                <div>
+                  <label style="font-size: 0.72rem; color: var(--text-secondary);">Frame Mode</label>
+                  <select id="hq-frame-mode" class="form-select" style="width: 100%;">
+                    <option value="AUTO">AUTO (ENQ + Single Fallback)</option>
+                    <option value="MULTI_FRAME">MULTI_FRAME (Strict LIS2-A)</option>
+                    <option value="SINGLE_FRAME">SINGLE_FRAME (Direct TCP)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style="font-size: 0.72rem; color: var(--text-secondary);">No-Order Response</label>
+                  <select id="hq-no-order-mode" class="form-select" style="width: 100%;">
+                    <option value="L_I">L|1|I (Standard No Order)</option>
+                    <option value="O_Y">O|...|Y (Unknown Sample)</option>
+                  </select>
+                </div>
+              </div>
+              <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem;">
+                <div>
+                  <label style="font-size: 0.72rem; color: var(--text-secondary);">Specimen Type</label>
+                  <input type="text" id="hq-specimen-type" class="form-input" value="SERUM" style="width: 100%; text-transform: uppercase;">
+                </div>
+                <div>
+                  <label style="font-size: 0.72rem; color: var(--text-secondary);">Action Code</label>
+                  <select id="hq-action-code" class="form-select" style="width: 100%;">
+                    <option value="N">N (New / Overwrite)</option>
+                    <option value="A">A (Append Tests)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style="font-size: 0.72rem; color: var(--text-secondary);">Report Type</label>
+                  <select id="hq-report-type" class="form-select" style="width: 100%;">
+                    <option value="Q">Q (Query Response)</option>
+                    <option value="O">O (Order Download)</option>
+                  </select>
+                </div>
+              </div>
+              <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+                <label style="display: flex; align-items: center; gap: 0.4rem; cursor: pointer;">
+                  <input type="checkbox" id="hq-exclude-completed"> Skip Already Completed Tests
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.4rem; cursor: pointer;">
+                  <input type="checkbox" id="hq-local-fallback" checked> Enable Local Fallback Orders
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm" style="align-self: flex-start;">💾 Save Host Query Settings</button>
+            </form>
+          </div>
+
+          <!-- MLT Operation Guide Card -->
+          <div class="glass-panel" style="background: rgba(30, 41, 59, 0.4); border: 1px solid var(--border-color);">
+            <h3 class="panel-title" style="margin-bottom: 0.75rem; font-size: 0.95rem;">💡 How MLTs Use Bidirectional Worklist</h3>
+            <ol style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.6; padding-left: 1.25rem;">
+              <li>Doctor orders tests in Navy HHIMS (e.g. Urea, Creatinine, SGPT, Glucose).</li>
+              <li>MLT places sample tube in Autolyser 250 rotor with barcode (e.g. <code>261186</code>).</li>
+              <li>On Autolyser 250 screen (<strong>Sample Programming</strong>), MLT types or scans <code>261186</code>.</li>
+              <li>Autolyser 250 sends ASTM query <code>Q|1|^261186...</code> to this bridge.</li>
+              <li>Bridge returns doctor's ordered tests; Autolyser 250 <strong>auto-selects the ordered tests</strong> on screen!</li>
+              <li>MLT presses <strong>Start</strong> — results automatically push back to Navy HHIMS when complete.</li>
+            </ol>
+          </div>
+
+        </div>
+
+      </div>
+    </section>
+
+
+    <!-- TAB 2: Specimen Results Hub -->
+    <section id="tab-results" class="tab-content" style="display: none;">
+      <div class="glass-panel">
+        <div class="panel-header" style="flex-wrap: wrap; gap: 1rem;">
+          <h2 class="panel-title">📋 Comprehensive Lab Results Hub</h2>
+          
+          <div style="display: flex; gap: 0.75rem; align-items: center;">
+            <input type="text" id="results-search" class="form-input" placeholder="🔍 Search Barcode, HIN, Test..." oninput="app.filterResults()" style="width: 260px;">
+            
+            <select id="results-filter-status" class="form-select" onchange="app.filterResults()">
+              <option value="ALL">All Statuses</option>
+              <option value="PENDING">Pending Auto-Push</option>
+              <option value="Updated">Updated in HHIMS</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="QUARANTINED">Quarantined Errors</option>
+              <option value="LOW">Low Linearity (&lt;)</option>
+              <option value="HIGH">High Linearity (&gt;)</option>
+              <option value="UNMAPPED">Unmapped Errors</option>
+            </select>
+
+            <button class="btn btn-secondary btn-sm" onclick="app.exportResultsCSV()">📥 Export CSV</button>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Barcode / Specimen</th>
+                <th>Patient HIN & Name</th>
+                <th>Machine Code</th>
+                <th>Test Name</th>
+                <th>HHIMS LABID</th>
+                <th>Raw Value</th>
+                <th>Processed Value</th>
+                <th>Linearity</th>
+                <th>Status</th>
+                <th>Timestamp</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="all-results-tbody">
+              <!-- Loaded via JavaScript -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Test Mappings (lims_mapping) -->
+    <section id="tab-mappings" class="tab-content" style="display: none;">
+      <div class="glass-panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">⚙️ Test Code Mapping Rules (lims_mapping)</h2>
+            <p style="font-size: 0.85rem; color: var(--text-secondary);">
+              Maps Dialab Autolyser 250 Machine Codes to Navy HHIMS LABIDs with Decimal Precision and Linearity Ranges.
+            </p>
+          </div>
+          <div style="display: flex; gap: 0.5rem; align-items: center;">
+            <button class="btn btn-secondary" onclick="app.loadPresetMappings()" title="Load all 23 official Navy Hospital Dialab Autolyser 250 mappings">
+              ✨ Load Preset Mappings
+            </button>
+            <button class="btn btn-success" onclick="app.openMappingModal()">
+              ➕ Add New Test Mapping
+            </button>
+          </div>
+        </div>
+
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Machine Code</th>
+                <th>HHIMS LABID</th>
+                <th>Test Name</th>
+                <th>Decimals</th>
+                <th>Linearity Range (Low – High)</th>
+                <th>Unit</th>
+                <th>Orderable</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="mappings-tbody">
+              <!-- Loaded via JavaScript -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: ASTM Protocol Inspector -->
+    <section id="tab-astm" class="tab-content" style="display: none;">
+      <div class="glass-panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">📡 ASTM E1381 / E1394 Low-Level Traffic Inspector</h2>
+            <p style="font-size: 0.85rem; color: var(--text-secondary);">
+              Inspect raw frame bytes, ENQ/ACK/EOT control characters, and checksum verification status.
+            </p>
+          </div>
+          <button class="btn btn-secondary btn-sm" onclick="app.loadAstmTraffic()">🔄 Refresh Traffic</button>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Dir</th>
+                <th>Event Type</th>
+                <th>Frame #</th>
+                <th>Raw Content / ASCII</th>
+                <th>Hex Dump</th>
+                <th>Checksum</th>
+                <th>Channel</th>
+                <th>Timestamp</th>
+              </tr>
+            </thead>
+            <tbody id="astm-traffic-tbody">
+              <!-- Loaded via JavaScript -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: Analyzer Simulator -->
+    <section id="tab-simulator" class="tab-content" style="display: none;">
+      <div class="glass-panel">
+        <h2 class="panel-title" style="margin-bottom: 0.5rem;">🚀 Interactive Dialab Autolyser 250 Simulator</h2>
+        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1.5rem;">
+          Simulate arbitrary ASTM E1394 patient orders and biochemistry results over TCP/IP or Serial COM Port.
+        </p>
+
+        <form id="sim-form" onsubmit="app.handleCustomSim(event)" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1.25rem;">
+          <div>
+            <label style="font-size: 0.8rem; color: var(--text-secondary);">Target Channel</label>
+            <select id="sim-channel" class="form-select" style="width: 100%; margin-top: 0.25rem;">
+              <option value="tcp">TCP Network Socket (0.0.0.0:5002)</option>
+              <option value="serial">RS-232 Serial COM Port</option>
+            </select>
+          </div>
+
+          <div>
+            <label style="font-size: 0.8rem; color: var(--text-secondary);">Sample Barcode</label>
+            <input type="text" id="sim-barcode" class="form-input" value="261186" style="width: 100%; margin-top: 0.25rem;" required>
+          </div>
+
+          <div>
+            <label style="font-size: 0.8rem; color: var(--text-secondary);">Patient PHN / HIN</label>
+            <input type="text" id="sim-hin" class="form-input" value="PHN-883492" style="width: 100%; margin-top: 0.25rem;" required>
+          </div>
+
+          <div>
+            <label style="font-size: 0.8rem; color: var(--text-secondary);">Patient Full Name</label>
+            <input type="text" id="sim-name" class="form-input" value="PERERA^KASUN" style="width: 100%; margin-top: 0.25rem;">
+          </div>
+
+          <div>
+            <label style="font-size: 0.8rem; color: var(--text-secondary);">Test 1: Glucose (GLU) Value</label>
+            <input type="text" id="sim-gpsl" class="form-input" value="105.42" style="width: 100%; margin-top: 0.25rem;">
+          </div>
+
+          <div>
+            <label style="font-size: 0.8rem; color: var(--text-secondary);">Test 2: ALT / SGPT (GPT) Value</label>
+            <input type="text" id="sim-alsl" class="form-input" value="44.30" style="width: 100%; margin-top: 0.25rem;">
+          </div>
+
+          <div>
+            <label style="font-size: 0.8rem; color: var(--text-secondary);">Test 3: Creatinine (CREE) Value</label>
+            <input type="text" id="sim-crsl" class="form-input" value="1.10" style="width: 100%; margin-top: 0.25rem;">
+          </div>
+
+          <div style="grid-column: 1 / -1; margin-top: 1rem;">
+            <button type="submit" class="btn btn-primary" style="padding: 0.75rem 1.5rem;">
+              🚀 Transmit ASTM Stream to Bridge
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- TAB 6: Settings (TCP/IP, Serial, Database) -->
+    <section id="tab-settings" class="tab-content" style="display: none;">
+      
+      <!-- Top Row: Serial Setup + TCP/IP Setup -->
+      <div class="responsive-grid-2" style="margin-bottom: 1.5rem;">
+
+        
+        <!-- Serial COM Port Configuration Panel -->
+        <div class="glass-panel">
+          <div class="panel-header">
+            <h2 class="panel-title">🔌 RS-232 Serial COM Port Setup</h2>
+            <button class="btn btn-secondary btn-sm" onclick="app.scanComPorts()">🔄 Scan Ports</button>
+          </div>
+          <p style="font-size: 0.825rem; color: var(--text-secondary); margin-bottom: 1rem;">
+            Physical RS-232 or USB-to-Serial cable connection to Dialab Autolyser 250.
+          </p>
+
+          <form id="serial-form" onsubmit="app.saveSerialSettings(event)" style="display: flex; flex-direction: column; gap: 0.75rem;">
+            <div style="display: flex; align-items: center; gap: 0.5rem; background: rgba(0,0,0,0.2); padding: 0.5rem 0.75rem; border-radius: 6px;">
+              <input type="checkbox" id="serial-enabled" style="width: 16px; height: 16px; cursor: pointer;">
+              <label for="serial-enabled" style="cursor: pointer; font-size: 0.85rem; font-weight: 500;">
+                Enable Serial COM Port Listener
+              </label>
+            </div>
+
+            <div>
+              <label style="font-size: 0.75rem; color: var(--text-secondary);">Detected System Ports</label>
+              <select id="serial-detected-ports" class="form-select" style="width: 100%;" onchange="app.onSelectDetectedPort()">
+                <option value="">-- Scanning ports... --</option>
+              </select>
+            </div>
+
+            <div>
+              <label style="font-size: 0.75rem; color: var(--text-secondary);">Target COM Port Name</label>
+              <input type="text" id="serial-port-name" class="form-input" value="COM3" style="width: 100%; text-transform: uppercase;" required>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
+              <div>
+                <label style="font-size: 0.75rem; color: var(--text-secondary);">Baud Rate</label>
+                <select id="serial-baudrate" class="form-select" style="width: 100%;">
+                  <option value="9600">9600 (Standard)</option>
+                  <option value="19200">19200</option>
+                  <option value="38400">38400</option>
+                  <option value="57600">57600</option>
+                  <option value="115200">115200</option>
+                  <option value="4800">4800</option>
+                </select>
+              </div>
+
+              <div>
+                <label style="font-size: 0.75rem; color: var(--text-secondary);">Data Bits</label>
+                <select id="serial-bytesize" class="form-select" style="width: 100%;">
+                  <option value="8">8 Data Bits</option>
+                  <option value="7">7 Data Bits</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
+              <div>
+                <label style="font-size: 0.75rem; color: var(--text-secondary);">Parity</label>
+                <select id="serial-parity" class="form-select" style="width: 100%;">
+                  <option value="N">None (N)</option>
+                  <option value="E">Even (E)</option>
+                  <option value="O">Odd (O)</option>
+                </select>
+              </div>
+
+              <div>
+                <label style="font-size: 0.75rem; color: var(--text-secondary);">Stop Bits</label>
+                <select id="serial-stopbits" class="form-select" style="width: 100%;">
+                  <option value="1">1 Stop Bit</option>
+                  <option value="2">2 Stop Bits</option>
+                </select>
+              </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary" style="margin-top: 0.25rem;">
+              💾 Save Serial Settings
+            </button>
+          </form>
+        </div>
+
+        <!-- TCP/IP Network Listener Configuration Panel -->
+        <div class="glass-panel">
+          <div class="panel-header">
+            <h2 class="panel-title">🌐 TCP/IP Network Socket Setup</h2>
+          </div>
+          <p style="font-size: 0.825rem; color: var(--text-secondary); margin-bottom: 1rem;">
+            LAN Ethernet / TCP/IP socket connection from Dialab Autolyser 250.
+          </p>
+
+          <form id="network-form" onsubmit="app.saveNetworkSettings(event)" style="display: flex; flex-direction: column; gap: 0.75rem;">
+            <div>
+              <label style="font-size: 0.75rem; color: var(--text-secondary);">Bind IP / Host (0.0.0.0 for all adapters, or specific lab PC IP)</label>
+              <input type="text" id="net-host" class="form-input" value="0.0.0.0" style="width: 100%;" required>
+            </div>
+
+            <div>
+              <label style="font-size: 0.75rem; color: var(--text-secondary);">ASTM TCP Listener Port</label>
+              <input type="number" id="net-port" class="form-input" value="5002" min="1024" max="65535" style="width: 100%;" required>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
+              <div>
+                <label style="font-size: 0.75rem; color: var(--text-secondary);">Socket Timeout (s)</label>
+                <input type="number" id="net-timeout" class="form-input" value="30" min="1" max="300" style="width: 100%;" required>
+              </div>
+
+              <div>
+                <label style="font-size: 0.75rem; color: var(--text-secondary);">Handshake Timeout (s)</label>
+                <input type="number" step="0.5" id="net-handshake" class="form-input" value="2.0" min="0.5" max="10.0" style="width: 100%;" required>
+              </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary" style="margin-top: 1.65rem;">
+              💾 Save TCP/IP Settings
+            </button>
+          </form>
+        </div>
+
+      </div>
+
+      <!-- Bottom Row: HHIMS Database Settings + Live Logs + Admin Security -->
+      <div class="responsive-grid-2">
+
+        
+        <!-- Database Configuration Panel -->
+        <div class="glass-panel">
+          <div class="panel-header">
+            <h2 class="panel-title">🗄️ HHIMS MariaDB/MySQL Database</h2>
+          </div>
+          <p style="font-size: 0.825rem; color: var(--text-secondary); margin-bottom: 0.75rem;">
+            Direct connection parameters to the Navy Hospital HHIMS database.
+          </p>
+
+          <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.65rem;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="app.applyNavyDbPreset('10.40.3.52', 'hhims_navy_new')">Primary: 10.40.3.52 / hhims_navy_new</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="app.applyNavyDbPreset('10.40.3.52', 'lab_intergration')">Integration DB: 10.40.3.52 / lab_intergration</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="app.applyNavyDbPreset('10.43.3.52', 'hhims_navy_new')">Alternate Host: 10.43.3.52 / hhims_navy_new</button>
+          </div>
+
+          <div style="font-size: 0.76rem; color: var(--text-secondary); background: rgba(6, 182, 212, 0.08); border: 1px solid rgba(6, 182, 212, 0.25); border-radius: 0.5rem; padding: 0.55rem 0.75rem; margin-bottom: 0.85rem; line-height: 1.45;">
+            <strong style="color: var(--accent-cyan);">Navy HHIMS Live Reference:</strong>
+            Primary <code>10.40.3.52:3306 / hhims_navy_new</code> • User <code>lab_analyzer</code> •
+            Push <code>UPDATE lab_order_items (status='Available')</code> • Pull <code>hims_orders</code> &amp; <code>lab_order_items</code> •
+            <span style="color: var(--accent-emerald); font-weight: 600;">23 Dialab Mappings Preloaded</span>
+          </div>
+
+          <form id="db-form" onsubmit="app.saveDatabaseSettings(event)" style="display: flex; flex-direction: column; gap: 0.75rem;">
+            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 0.5rem;">
+              <div>
+                <label style="font-size: 0.75rem; color: var(--text-secondary);">Database Host</label>
+                <input type="text" id="db-host" class="form-input" value="10.40.3.52" style="width: 100%;" required>
+              </div>
+              <div>
+                <label style="font-size: 0.75rem; color: var(--text-secondary);">Port</label>
+                <input type="number" id="db-port" class="form-input" value="3306" style="width: 100%;" required>
+              </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
+              <div>
+                <label style="font-size: 0.75rem; color: var(--text-secondary);">DB Username</label>
+                <input type="text" id="db-user" class="form-input" value="lab_analyzer" style="width: 100%;" required>
+              </div>
+              <div>
+                <label style="font-size: 0.75rem; color: var(--text-secondary);">DB Password</label>
+                <input type="password" id="db-pass" class="form-input" style="width: 100%;" placeholder="(Saved — leave blank to keep current password)">
+              </div>
+            </div>
+
+            <div>
+              <label style="font-size: 0.75rem; color: var(--text-secondary);">Database Name</label>
+              <input type="text" id="db-name" class="form-input" value="hhims_navy_new" style="width: 100%;" required>
+            </div>
+
+            <div style="display: flex; gap: 0.5rem; margin-top: 0.5rem;">
+              <button type="submit" class="btn btn-success" style="flex: 1;">
+                💾 Save Database Settings
+              </button>
+              <button type="button" class="btn btn-secondary" onclick="app.testDbConnection()" title="Run live diagnostic test against HHIMS MySQL/MariaDB">
+                🧪 Test DB Connection
+              </button>
+            </div>
+          </form>
+
+        </div>
+
+        <!-- Live Server Log Stream -->
+        <div class="glass-panel">
+          <div class="panel-header">
+            <h2 class="panel-title">📜 Live Service Logs</h2>
+            <button class="btn btn-secondary btn-sm" onclick="app.loadLogs()">🔄 Refresh</button>
+          </div>
+          <div id="logs-container" class="terminal-box" style="height: 250px;">
+            Loading logs...
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Admin Security Panel -->
+      <div class="glass-panel" style="margin-top: 1.5rem;">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">🔐 Admin Security &amp; PIN Lock</h2>
+            <p style="font-size: 0.825rem; color: var(--text-secondary);">
+              Protects HHIMS database settings, COM/TCP ports, and test mappings from accidental or unauthorized edits.
+            </p>
+          </div>
+          <div style="display: flex; gap: 0.5rem; align-items: center;">
+            <span id="settings-admin-badge" class="badge badge-low">🔒 Locked</span>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="app.handleAdminHeaderClick()">Unlock / Lock</button>
+          </div>
+        </div>
+
+        <form id="admin-pin-form" onsubmit="app.changeAdminPin(event)" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem; align-items: end;">
+          <div>
+            <label style="font-size: 0.75rem; color: var(--text-secondary);">Current Admin PIN</label>
+            <input type="password" id="sec-current-pin" class="form-input" placeholder="Enter current PIN" style="width: 100%;" required>
+          </div>
+          <div>
+            <label style="font-size: 0.75rem; color: var(--text-secondary);">New Admin PIN (min 4 chars)</label>
+            <input type="password" id="sec-new-pin" class="form-input" placeholder="New PIN" minlength="4" style="width: 100%;" required>
+          </div>
+          <div>
+            <label style="font-size: 0.75rem; color: var(--text-secondary);">Confirm New PIN</label>
+            <input type="password" id="sec-confirm-pin" class="form-input" placeholder="Repeat new PIN" minlength="4" style="width: 100%;" required>
+          </div>
+          <div>
+            <button type="submit" class="btn btn-primary" style="width: 100%;">🔐 Update Admin PIN</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- TAB: Connectivity & Connection Lifecycle Log -->
+    <section id="tab-connectivity" class="tab-content" style="display: none;">
+      <div class="glass-panel">
+        <div class="panel-header" style="flex-wrap: wrap; gap: 1rem;">
+          <div>
+            <h2 class="panel-title">🔌 Connectivity & Connection Lifecycle Audit Log</h2>
+            <p style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem;">
+              Real-time hardware connection monitoring for RS-232 COM ports, TCP Sockets, HHIMS DB, and Sync operations.
+            </p>
+          </div>
+          <div style="display: flex; gap: 0.75rem; align-items: center;">
+            <select id="conn-channel-filter" class="form-select" onchange="app.loadConnectivityLogs()" style="width: 170px; font-weight: 600; background: #0f172a;">
+              <option value="ALL">All Channels</option>
+              <option value="SERIAL">RS-232 Serial COM</option>
+              <option value="TCP">TCP/IP Network</option>
+              <option value="DATABASE">HHIMS Database</option>
+              <option value="SYNC_WORKER">Sync Worker</option>
+              <option value="SYSTEM">System Engine</option>
+            </select>
+            <button class="btn btn-secondary btn-sm" onclick="app.loadConnectivityLogs()">🔄 Refresh Log</button>
+            <button class="btn btn-danger btn-sm" onclick="app.clearConnectivityLogs()" title="Clear all stored connectivity log entries">🧹 Clear Log</button>
+          </div>
+
+        </div>
+
+        <div class="table-responsive" style="margin-top: 1rem;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Channel</th>
+                <th>Event Type</th>
+                <th>Status</th>
+                <th>Port / Connection Info</th>
+                <th>Event Message</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody id="connectivity-logs-tbody">
+              <tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 2rem;">Loading connectivity events...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Professional Copyright & Attribution Footer -->
+  <footer style="margin-top: 2rem; padding: 1.25rem 2rem; text-align: center; border-top: 1px solid var(--border-color); color: var(--text-secondary); font-size: 0.825rem; background: rgba(15, 23, 42, 0.9);">
+    <div style="display: flex; justify-content: space-between; align-items: center; max-width: 1600px; margin: 0 auto; flex-wrap: wrap; gap: 1rem;">
+      <div style="display: flex; align-items: center; gap: 0.5rem;">
+        <span style="font-weight: 700; color: var(--accent-cyan);">Dialab Autolyser 250 HHIMS Middleware Bridge</span>
+        <span>• Navy Hospital Edition</span>
+      </div>
+      <div>
+        <span style="color: #f8fafc;">© 2026 <strong>DU Works</strong>. All Rights Reserved.</span>
+      </div>
+      <div>
+        <span style="font-family: var(--font-mono); font-size: 0.75rem; color: var(--accent-emerald); font-weight: 600;">v2.4.0 (Windows XP/7/10/11 Compatible)</span>
+      </div>
+    </div>
+  </footer>
+
+
+
+  <!-- Mapping Modal (Add/Edit) -->
+  <div id="mapping-modal" class="modal-backdrop" style="display: none;">
+    <div class="modal-card">
+      <h3 style="margin-bottom: 1.25rem; font-size: 1.15rem;" id="modal-title">Add New Test Mapping</h3>
+      
+      <form id="mapping-form" onsubmit="app.saveMapping(event)" style="display: flex; flex-direction: column; gap: 1rem;">
+        <input type="hidden" id="map-id">
+        
+        <div>
+          <label style="font-size: 0.8rem; color: var(--text-secondary);">Machine Test Code (e.g. GLU, GOT, GPT, CREE)</label>
+          <input type="text" id="map-code" class="form-input" style="width: 100%; text-transform: uppercase;" required>
+        </div>
+
+        <div>
+          <label style="font-size: 0.8rem; color: var(--text-secondary);">Navy HHIMS LABID (e.g. 80, 49, 39, 71)</label>
+          <input type="text" id="map-labid" class="form-input" style="width: 100%;" required>
+        </div>
+
+        <div>
+          <label style="font-size: 0.8rem; color: var(--text-secondary);">Test Name</label>
+          <input type="text" id="map-name" class="form-input" style="width: 100%;" placeholder="Fasting Blood Glucose">
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
+          <div>
+            <label style="font-size: 0.8rem; color: var(--text-secondary);">No. Decimals</label>
+            <input type="number" id="map-decimals" class="form-input" style="width: 100%;" value="2" min="0" max="6" required>
+          </div>
+          <div>
+            <label style="font-size: 0.8rem; color: var(--text-secondary);">Linearity Low</label>
+            <input type="number" step="any" id="map-low" class="form-input" style="width: 100%;" placeholder="0.20">
+          </div>
+          <div>
+            <label style="font-size: 0.8rem; color: var(--text-secondary);">Linearity High</label>
+            <input type="number" step="any" id="map-high" class="form-input" style="width: 100%;" placeholder="15.00">
+          </div>
+        </div>
+
+        <div>
+          <label style="font-size: 0.8rem; color: var(--text-secondary);">Measurement Unit</label>
+          <input type="text" id="map-unit" class="form-input" style="width: 100%;" placeholder="mg/dL, U/L, mmol/L">
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 0.5rem;">
+          <input type="checkbox" id="map-allow-order" checked style="width: 16px; height: 16px;">
+          <label for="map-allow-order" style="font-size: 0.82rem; color: var(--text-secondary); cursor: pointer;">
+            Allow Order Download (Auto-tick on Autolyser 250 Barcode Scan; uncheck for calculated/alias tests)
+          </label>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1rem;">
+          <button type="button" class="btn btn-secondary" onclick="app.closeMappingModal()">Cancel</button>
+          <button type="submit" class="btn btn-success">Save Mapping</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Admin Unlock Modal -->
+  <div id="admin-unlock-modal" class="modal-backdrop" style="display: none;">
+    <div class="modal-card" style="max-width: 400px;">
+      <h3 style="margin-bottom: 0.5rem; font-size: 1.15rem;">🔐 Administrator Unlock</h3>
+      <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1.1rem;">
+        Enter the Administrator PIN to modify HHIMS database, port, or mapping settings.
+      </p>
+      <form id="admin-unlock-form" onsubmit="app.submitAdminUnlock(event)" style="display: flex; flex-direction: column; gap: 1rem;">
+        <div>
+          <label style="font-size: 0.8rem; color: var(--text-secondary);">Administrator PIN</label>
+          <input type="password" id="admin-unlock-pin" class="form-input" placeholder="Enter Admin PIN" style="width: 100%; font-size: 1rem; letter-spacing: 0.12em;" required>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+          <button type="button" class="btn btn-secondary" onclick="app.closeAdminUnlockModal()">Cancel</button>
+          <button type="submit" class="btn btn-success">🔓 Unlock Session</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notifications Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="app.js?v=2.3"></script>
+</body>
+</html>

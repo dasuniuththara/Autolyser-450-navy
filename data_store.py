@@ -1,0 +1,714 @@
+"""
+Data Store Layer with SQLite Local Buffer and Store-and-Forward Mirror
+Navy Hospital HHIMS Middleware Integration Specification
+"""
+
+import os
+import sqlite3
+import logging
+from datetime import datetime
+from typing import List, Dict, Optional, Any
+from contextlib import contextmanager
+
+logger = logging.getLogger("selectra_bridge.data_store")
+
+import sys
+if getattr(sys, "frozen", False):
+    DB_DIR = os.path.dirname(sys.executable)
+else:
+    DB_DIR = os.path.dirname(os.path.abspath(__file__))
+
+SQLITE_DB_PATH = os.path.join(DB_DIR, "bridge_local.db")
+
+# Canonical 23 Navy Hospital Dialab Autolyser 250 biochemistry parameter mappings
+# Format: (machine_id, machine_code, lab_id, test_name, no_decimals, linearity_low, linearity_high, unit, active, allow_order)
+NAVY_AUTOLYSER250_MAPPINGS = [
+    ("AL250", "ALB",  "33",   "Serum Albumin",                1, 0.5,  8.0,    "g/dL",  1, 1),
+    ("AL250", "ALPI", "36",   "Alkaline Phosphatase (ALP)",   0, 5.0,  1500.0, "U/L",   1, 1),
+    ("AL250", "AMYI", "42",   "Serum Amylase",                1, 5.0,  2000.0, "U/L",   1, 1),
+    ("AL250", "BIDD", "77",   "Direct Bilirubin",             1, 0.05, 20.0,   "mg/dL", 1, 1),
+    ("AL250", "BILT", "137",  "Total Bilirubin",              1, 0.05, 30.0,   "mg/dL", 1, 1),
+    ("AL250", "CAAS", "138",  "Serum Calcium",                2, 2.0,  20.0,   "mg/dL", 1, 1),
+    ("AL250", "CHO",  "139",  "Total Cholesterol",            0, 10.0, 800.0,  "mg/dL", 1, 1),
+    ("AL250", "CK",   "66",   "Creatine Kinase (CK)",         1, 5.0,  2000.0, "U/L",   1, 1),
+    ("AL250", "CREE", "71",   "Serum Creatinine",             2, 0.10, 25.0,   "mg/dL", 1, 1),
+    ("AL250", "CRP",  "68",   "C-Reactive Protein (CRP)",     1, 0.2,  300.0,  "mg/L",  1, 0),
+    ("AL250", "CRPN", "68",   "CRP (Navy Primary Code)",      1, 0.2,  300.0,  "mg/L",  1, 1),
+    ("AL250", "GGT",  "86",   "Gamma-GT (GGT)",               0, 2.0,  1200.0, "U/L",   1, 1),
+    ("AL250", "GLU",  "80",   "Blood Glucose (FBS/RBS/PPBS)", 0, 10.0, 600.0,  "mg/dL", 1, 1),
+    ("AL250", "GOT",  "49",   "AST (SGOT)",                   0, 2.0,  600.0,  "U/L",   1, 1),
+    ("AL250", "GPT",  "39",   "ALT (SGPT)",                   0, 2.0,  600.0,  "U/L",   1, 1),
+    ("AL250", "HDL",  "90",   "HDL Cholesterol",              0, 3.0,  180.0,  "mg/dL", 1, 1),
+    ("AL250", "PHO",  "121",  "Serum Phosphorus",             2, 0.5,  20.0,   "mg/dL", 1, 1),
+    ("AL250", "PT",   "1081", "Total Protein",                1, 1.0,  15.0,   "g/dL",  1, 1),
+    ("AL250", "TRI",  "144",  "Triglycerides",                0, 10.0, 1000.0, "mg/dL", 1, 1),
+    ("AL250", "UAT",  "149",  "Serum Uric Acid",              1, 0.5,  25.0,   "mg/dL", 1, 1),
+    ("AL250", "URE",  "1080", "Blood Urea",                   1, 2.0,  300.0,  "mg/dL", 1, 1),
+    ("AL250", "LDLC", "141",  "LDL Cholesterol (Calculated)", 1, 5.0,  500.0,  "mg/dL", 1, 0),
+    ("AL250", "TCR",  "142",  "Total Chol / HDL Ratio",       2, 0.5,  20.0,   "ratio", 1, 0),
+]
+
+
+class LocalDataStore:
+    """
+    Maintains a high-performance local SQLite database for UI queries,
+    zero-data-loss Store-and-Forward caching, ASTM frame audits, and offline recovery.
+    """
+
+    def __init__(self, db_path: str = SQLITE_DB_PATH):
+        self.db_path = db_path
+        self._init_db()
+
+    @contextmanager
+    def _get_conn(self):
+        conn = sqlite3.connect(self.db_path, timeout=20.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def _init_db(self):
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            
+            # Local Mappings Cache
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS local_mappings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    machine_id TEXT NOT NULL DEFAULT 'AL250',
+                    machine_code TEXT NOT NULL UNIQUE,
+                    lab_id TEXT NOT NULL,
+                    test_name TEXT,
+                    no_decimals INTEGER NOT NULL DEFAULT 2,
+                    linearity_low REAL,
+                    linearity_high REAL,
+                    unit TEXT,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            # Store-and-Forward Processed Results
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS local_results (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    lab_order_id TEXT NOT NULL,
+                    hin TEXT,
+                    patient_name TEXT,
+                    machine_code TEXT NOT NULL,
+                    lab_id TEXT,
+                    test_name TEXT,
+                    raw_value TEXT,
+                    test_value TEXT,
+                    numeric_value REAL,
+                    no_decimals INTEGER,
+                    unit TEXT,
+                    machine_flag TEXT DEFAULT 'NORMAL',
+                    status TEXT DEFAULT 'PENDING',
+                    hhims_synced INTEGER DEFAULT 0,
+                    error_message TEXT,
+                    raw_astm_frame TEXT,
+                    received_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    synced_at DATETIME
+                )
+            """)
+
+            # ASTM Transmission Packet Log
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS astm_traffic_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    direction TEXT NOT NULL, -- 'IN' or 'OUT'
+                    event_type TEXT NOT NULL, -- 'ENQ', 'ACK', 'FRAME', 'EOT', 'NAK'
+                    frame_number INTEGER,
+                    raw_hex TEXT,
+                    raw_content TEXT,
+                    checksum_status TEXT,
+                    client_ip TEXT,
+                    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            # Connectivity & Connection Lifecycle Event Log
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS connectivity_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    channel TEXT NOT NULL,      -- 'SERIAL', 'TCP', 'DATABASE', 'SYNC_WORKER', 'SYSTEM'
+                    event_type TEXT NOT NULL,   -- 'CONNECTED', 'DISCONNECTED', 'LISTENING', 'ONLINE', 'OFFLINE', 'ERROR', 'RECONNECTING', 'HANDSHAKE'
+                    status TEXT NOT NULL,       -- 'SUCCESS', 'WARNING', 'ERROR', 'INFO'
+                    message TEXT NOT NULL,
+                    details TEXT,
+                    client_info TEXT,           -- e.g. 'COM1', '192.168.1.50:5000', '127.0.0.1:3306'
+                    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            # Ensure reference_range column exists in local_results
+            try:
+                cursor.execute("PRAGMA table_info(local_results)")
+                existing_cols = [row[1] for row in cursor.fetchall()]
+                if "reference_range" not in existing_cols:
+                    cursor.execute("ALTER TABLE local_results ADD COLUMN reference_range TEXT DEFAULT ''")
+            except Exception:
+                pass
+
+            # Ensure allow_order column exists in local_mappings
+            try:
+                cursor.execute("PRAGMA table_info(local_mappings)")
+                map_cols = [row[1] for row in cursor.fetchall()]
+                if "allow_order" not in map_cols:
+                    cursor.execute("ALTER TABLE local_mappings ADD COLUMN allow_order INTEGER NOT NULL DEFAULT 1")
+            except Exception:
+                pass
+
+            # Structured Bidirectional Host Query Audit Log
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS worklist_query_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    sample_id TEXT NOT NULL,
+                    channel TEXT NOT NULL DEFAULT 'TCP',
+                    client_info TEXT DEFAULT '',
+                    hin TEXT DEFAULT '',
+                    patient_name TEXT DEFAULT '',
+                    lab_ids TEXT DEFAULT '',
+                    test_codes TEXT DEFAULT '',
+                    unmapped_lab_ids TEXT DEFAULT '',
+                    source TEXT DEFAULT 'HHIMS',
+                    status TEXT NOT NULL DEFAULT 'NO_ORDER',
+                    frames_sent INTEGER DEFAULT 0,
+                    ack_status TEXT DEFAULT '',
+                    response_ms REAL DEFAULT 0,
+                    raw_query TEXT DEFAULT '',
+                    raw_response TEXT DEFAULT '',
+                    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            # Local Bench-Test / Offline Fallback Worklist Orders
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS local_worklist_orders (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    sample_id TEXT NOT NULL UNIQUE,
+                    hin TEXT DEFAULT '',
+                    patient_name TEXT DEFAULT '',
+                    patient_dob TEXT DEFAULT '',
+                    patient_sex TEXT DEFAULT 'U',
+                    priority TEXT DEFAULT 'R',
+                    specimen_type TEXT DEFAULT 'SERUM',
+                    test_codes TEXT NOT NULL,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            # Seed default Navy Hospital Dialab Autolyser 250 mappings if table empty
+            cursor.execute("SELECT COUNT(*) FROM local_mappings")
+            if cursor.fetchone()[0] == 0:
+                cursor.executemany("""
+                    INSERT INTO local_mappings
+                    (machine_id, machine_code, lab_id, test_name, no_decimals, linearity_low, linearity_high, unit, active, allow_order)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, NAVY_AUTOLYSER250_MAPPINGS)
+            conn.commit()
+
+    def log_astm_event(
+        self,
+        direction: str,
+        event_type: str,
+        raw_content: str,
+        frame_number: Optional[int] = None,
+        checksum_status: str = "OK",
+        client_ip: str = "127.0.0.1",
+        raw_hex: Optional[str] = None,
+        **kwargs
+    ):
+        try:
+            with self._get_conn() as conn:
+                if not raw_hex:
+                    raw_hex = raw_content.encode("latin1", errors="ignore").hex()
+                local_now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                conn.execute("""
+                    INSERT INTO astm_traffic_log 
+                    (direction, event_type, frame_number, raw_hex, raw_content, checksum_status, client_ip, timestamp)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, (direction, event_type, frame_number, raw_hex, raw_content, checksum_status, client_ip, local_now))
+        except Exception as e:
+            logger.error(f"Failed to log ASTM traffic: {e}")
+
+    def save_result(self, result_dict: Dict[str, Any]) -> int:
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            order_id = result_dict.get("lab_order_id") or result_dict.get("barcode") or ""
+            local_now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            cursor.execute("""
+                INSERT INTO local_results 
+                (lab_order_id, hin, patient_name, machine_code, lab_id, test_name,
+                 raw_value, test_value, numeric_value, no_decimals, unit, reference_range, machine_flag,
+                 status, hhims_synced, error_message, raw_astm_frame, synced_at, received_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                order_id,
+                result_dict.get("hin") or result_dict.get("patient_hin") or "",
+                result_dict.get("patient_name", ""),
+                result_dict.get("machine_code", ""),
+                result_dict.get("lab_id", ""),
+                result_dict.get("test_name", ""),
+                result_dict.get("raw_value", ""),
+                result_dict.get("test_value") or result_dict.get("processed_value") or "",
+                result_dict.get("numeric_value"),
+                result_dict.get("no_decimals", 2),
+                result_dict.get("unit", ""),
+                result_dict.get("reference_range", ""),
+                result_dict.get("machine_flag", "NORMAL"),
+                result_dict.get("status", "Updated"),
+                1 if result_dict.get("hhims_synced") else 0,
+                result_dict.get("error_message", ""),
+                result_dict.get("raw_astm_frame", ""),
+                result_dict.get("synced_at"),
+                result_dict.get("received_at") or local_now
+            ))
+            conn.commit()
+            return cursor.lastrowid
+
+    def get_unsynced_results(self, limit: int = 50) -> List[Dict[str, Any]]:
+        """
+        Retrieves pending results that need to be synchronized to HHIMS.
+        """
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT * FROM local_results 
+                WHERE hhims_synced = 0 AND status = 'PENDING'
+                ORDER BY id ASC LIMIT ?
+            """, (limit,))
+            return [dict(row) for row in cursor.fetchall()]
+
+    def mark_result_synced(self, result_id: int, status: str = "Updated"):
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            local_now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            cursor.execute("""
+                UPDATE local_results 
+                SET hhims_synced = 1, status = ?, synced_at = ?, error_message = NULL
+                WHERE id = ?
+            """, (status, local_now, result_id))
+            conn.commit()
+
+    def mark_result_refused(self, result_id: int, reason: str = "Refused by HHIMS"):
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE local_results 
+                SET status = 'REFUSED', error_message = ?
+                WHERE id = ?
+            """, (reason, result_id))
+            conn.commit()
+
+    def mark_result_pending_error(self, result_id: int, reason: str = "Queued for auto-push to Navy HHIMS"):
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE local_results
+                SET status = 'PENDING', hhims_synced = 0, error_message = ?
+                WHERE id = ?
+            """, (reason, result_id))
+            conn.commit()
+
+    def get_result_by_id(self, result_id: int) -> Optional[Dict[str, Any]]:
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM local_results WHERE id = ?", (result_id,))
+            row = cursor.fetchone()
+            return dict(row) if row else None
+
+    def get_results(self, limit: int = 100, search: str = "", status_filter: str = "") -> List[Dict[str, Any]]:
+        with self._get_conn() as conn:
+            query = "SELECT * FROM local_results WHERE 1=1"
+            params = []
+            if search:
+                query += " AND (lab_order_id LIKE ? OR hin LIKE ? OR patient_name LIKE ? OR machine_code LIKE ? OR test_name LIKE ?)"
+                term = f"%{search}%"
+                params.extend([term, term, term, term, term])
+            if status_filter and status_filter != "ALL":
+                if status_filter in ["Low Linearity", "High Linearity"]:
+                    query += " AND machine_flag = ?"
+                    params.append(status_filter)
+                elif status_filter == "UNMAPPED":
+                    query += " AND status = 'UNMAPPED'"
+                elif status_filter == "UNSYNCED":
+                    query += " AND hhims_synced = 0"
+                else:
+                    query += " AND status = ?"
+                    params.append(status_filter)
+
+            query += " ORDER BY id DESC LIMIT ?"
+            params.append(limit)
+
+            cursor = conn.cursor()
+            cursor.execute(query, params)
+            return [dict(row) for row in cursor.fetchall()]
+
+    def clear_connectivity_logs(self):
+        """Clears all logged connectivity events from SQLite database."""
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM connectivity_log;")
+            conn.commit()
+
+    def get_mappings(self) -> List[Dict[str, Any]]:
+
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM local_mappings WHERE active = 1 ORDER BY machine_code ASC")
+            return [dict(row) for row in cursor.fetchall()]
+
+    def save_mapping(self, mapping: Dict[str, Any]) -> bool:
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            m_code = mapping["machine_code"].strip().upper()
+            cursor.execute("""
+                INSERT INTO local_mappings 
+                (machine_id, machine_code, lab_id, test_name, no_decimals, linearity_low, linearity_high, unit, active, allow_order, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(machine_code) DO UPDATE SET
+                    lab_id=excluded.lab_id,
+                    test_name=excluded.test_name,
+                    no_decimals=excluded.no_decimals,
+                    linearity_low=excluded.linearity_low,
+                    linearity_high=excluded.linearity_high,
+                    unit=excluded.unit,
+                    active=excluded.active,
+                    allow_order=excluded.allow_order,
+                    updated_at=CURRENT_TIMESTAMP
+            """, (
+                mapping.get("machine_id", "AL250"),
+                m_code,
+                mapping.get("lab_id", "").strip(),
+                mapping.get("test_name", "").strip(),
+                int(mapping.get("no_decimals", 2)),
+                float(mapping["linearity_low"]) if mapping.get("linearity_low") not in (None, "") else None,
+                float(mapping["linearity_high"]) if mapping.get("linearity_high") not in (None, "") else None,
+                mapping.get("unit", "").strip(),
+                int(mapping.get("active", 1)),
+                int(mapping.get("allow_order", 1))
+            ))
+            conn.commit()
+            return True
+
+    def load_preset_autolyser250_mappings(self) -> int:
+        """Populates all 23 official Navy Hospital Dialab Autolyser 250 mappings into local SQLite cache."""
+        count = 0
+        for row in NAVY_AUTOLYSER250_MAPPINGS:
+            mapping = {
+                "machine_id": row[0],
+                "machine_code": row[1],
+                "lab_id": row[2],
+                "test_name": row[3],
+                "no_decimals": row[4],
+                "linearity_low": row[5],
+                "linearity_high": row[6],
+                "unit": row[7],
+                "active": row[8],
+                "allow_order": row[9],
+            }
+            if self.save_mapping(mapping):
+                count += 1
+        return count
+
+    def load_preset_selectra_mappings(self) -> int:
+        """Backwards-compatible alias delegating to load_preset_autolyser250_mappings."""
+        return self.load_preset_autolyser250_mappings()
+
+
+    def delete_mapping(self, mapping_id: int) -> bool:
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("UPDATE local_mappings SET active = 0 WHERE id = ?", (mapping_id,))
+            conn.commit()
+            return cursor.rowcount > 0
+
+    def get_astm_traffic(self, limit: int = 50) -> List[Dict[str, Any]]:
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM astm_traffic_log ORDER BY id DESC LIMIT ?", (limit,))
+            return [dict(row) for row in cursor.fetchall()]
+
+    def get_worklist_queries(self, limit: int = 50) -> List[Dict[str, Any]]:
+        """Retrieves recent ASTM Host Query and Worklist dispatch transactions."""
+        logs = self.get_worklist_query_logs(limit=limit)
+        if logs:
+            return logs
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT * FROM connectivity_log 
+                WHERE event_type IN ('WORKLIST_SENT', 'WORKLIST_ERROR', 'QUERY') 
+                   OR message LIKE '%worklist%' 
+                   OR message LIKE '%Host Query%'
+                ORDER BY id DESC LIMIT ?
+            """, (limit,))
+            return [dict(row) for row in cursor.fetchall()]
+
+    def log_worklist_query(self, entry: Dict[str, Any]) -> int:
+        """Records a structured bidirectional Host Query transaction."""
+        def _join(val: Any) -> str:
+            if isinstance(val, (list, tuple)):
+                return ",".join(str(x).strip() for x in val if str(x).strip())
+            return str(val or "").strip()
+
+        try:
+            with self._get_conn() as conn:
+                cursor = conn.cursor()
+                local_now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                cursor.execute("""
+                    INSERT INTO worklist_query_log
+                    (sample_id, channel, client_info, hin, patient_name, lab_ids, test_codes,
+                     unmapped_lab_ids, source, status, frames_sent, ack_status, response_ms,
+                     raw_query, raw_response, timestamp)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    str(entry.get("sample_id") or "").strip(),
+                    str(entry.get("channel") or "TCP").strip().upper(),
+                    str(entry.get("client_info") or "").strip(),
+                    str(entry.get("hin") or "").strip(),
+                    str(entry.get("patient_name") or "").strip(),
+                    _join(entry.get("lab_ids")),
+                    _join(entry.get("test_codes")),
+                    _join(entry.get("unmapped_lab_ids")),
+                    str(entry.get("source") or "HHIMS").strip().upper(),
+                    str(entry.get("status") or "NO_ORDER").strip().upper(),
+                    int(entry.get("frames_sent") or 0),
+                    str(entry.get("ack_status") or "").strip(),
+                    float(entry.get("response_ms") or 0.0),
+                    str(entry.get("raw_query") or "")[:400],
+                    str(entry.get("raw_response") or "")[:1000],
+                    local_now
+                ))
+                conn.commit()
+                return cursor.lastrowid
+        except Exception as e:
+            logger.error(f"Failed to log worklist query: {e}")
+            return 0
+
+    def get_worklist_query_logs(self, limit: int = 50) -> List[Dict[str, Any]]:
+        """Returns recent structured bidirectional Host Query audit logs."""
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM worklist_query_log ORDER BY id DESC LIMIT ?", (limit,))
+            rows = []
+            for row in cursor.fetchall():
+                d = dict(row)
+                d["test_codes_list"] = [c for c in (d.get("test_codes") or "").split(",") if c]
+                d["lab_ids_list"] = [c for c in (d.get("lab_ids") or "").split(",") if c]
+                d["unmapped_lab_ids_list"] = [c for c in (d.get("unmapped_lab_ids") or "").split(",") if c]
+                rows.append(d)
+            return rows
+
+    def save_local_worklist_order(self, order: Dict[str, Any]) -> bool:
+        """Saves or updates a local bench-test / offline fallback worklist order."""
+        sample_id = str(order.get("sample_id") or "").strip()
+        if not sample_id:
+            return False
+
+        raw_codes = order.get("test_codes") or ""
+        if isinstance(raw_codes, (list, tuple)):
+            codes_list = [str(c).strip().upper() for c in raw_codes if str(c).strip()]
+        else:
+            codes_list = [c.strip().upper() for c in str(raw_codes).replace(";", ",").split(",") if c.strip()]
+
+        if not codes_list:
+            return False
+
+        deduped = []
+        for c in codes_list:
+            if c not in deduped:
+                deduped.append(c)
+
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            local_now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            cursor.execute("""
+                INSERT INTO local_worklist_orders
+                (sample_id, hin, patient_name, patient_dob, patient_sex, priority, specimen_type, test_codes, active, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(sample_id) DO UPDATE SET
+                    hin=excluded.hin,
+                    patient_name=excluded.patient_name,
+                    patient_dob=excluded.patient_dob,
+                    patient_sex=excluded.patient_sex,
+                    priority=excluded.priority,
+                    specimen_type=excluded.specimen_type,
+                    test_codes=excluded.test_codes,
+                    active=excluded.active,
+                    updated_at=excluded.updated_at
+            """, (
+                sample_id,
+                str(order.get("hin") or "").strip(),
+                str(order.get("patient_name") or "").strip(),
+                str(order.get("patient_dob") or "").strip(),
+                str(order.get("patient_sex") or "U").strip().upper()[:1] or "U",
+                str(order.get("priority") or "R").strip().upper()[:1] or "R",
+                str(order.get("specimen_type") or "SERUM").strip().upper() or "SERUM",
+                ",".join(deduped),
+                int(order.get("active", 1)),
+                local_now
+            ))
+            conn.commit()
+            return True
+
+    def get_local_worklist_order(self, sample_id: str) -> Optional[Dict[str, Any]]:
+        """Retrieves an active local fallback worklist order by sample_id (exact or lstrip('0'))."""
+        clean_id = str(sample_id or "").strip()
+        if not clean_id:
+            return None
+        candidates = [clean_id]
+        stripped = clean_id.lstrip("0")
+        if stripped and stripped != clean_id:
+            candidates.append(stripped)
+
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            for cand in candidates:
+                cursor.execute(
+                    "SELECT * FROM local_worklist_orders WHERE sample_id = ? AND active = 1 LIMIT 1",
+                    (cand,)
+                )
+                row = cursor.fetchone()
+                if row:
+                    d = dict(row)
+                    codes = [c.strip().upper() for c in (d.get("test_codes") or "").split(",") if c.strip()]
+                    return {
+                        "sample_id": clean_id,
+                        "hin": d.get("hin") or "",
+                        "patient_name": d.get("patient_name") or "",
+                        "patient_dob": d.get("patient_dob") or "",
+                        "patient_sex": d.get("patient_sex") or "U",
+                        "priority": d.get("priority") or "R",
+                        "specimen_type": d.get("specimen_type") or "SERUM",
+                        "test_codes": codes,
+                        "lab_ids": [],
+                        "unmapped_lab_ids": [],
+                        "source": "LOCAL_FALLBACK"
+                    }
+        return None
+
+    def get_local_worklist_orders(self, limit: int = 100) -> List[Dict[str, Any]]:
+        """Lists active local bench-test worklist orders."""
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT * FROM local_worklist_orders WHERE active = 1 ORDER BY updated_at DESC, id DESC LIMIT ?",
+                (limit,)
+            )
+            rows = []
+            for row in cursor.fetchall():
+                d = dict(row)
+                d["test_codes_list"] = [c.strip().upper() for c in (d.get("test_codes") or "").split(",") if c.strip()]
+                rows.append(d)
+            return rows
+
+    def delete_local_worklist_order(self, sample_id: str) -> bool:
+        """Deletes a local worklist order by sample_id."""
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM local_worklist_orders WHERE sample_id = ?", (str(sample_id or "").strip(),))
+            conn.commit()
+            return cursor.rowcount > 0
+
+    def log_connectivity_event(
+        self,
+        channel: str,
+        event_type: str,
+        status: str,
+        message: str,
+        details: str = "",
+        client_info: str = ""
+    ):
+        """
+        Logs connectivity lifecycle events (Serial connection state, TCP listener/session, DB status, Sync status).
+        """
+        try:
+            with self._get_conn() as conn:
+                local_now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                conn.execute("""
+                    INSERT INTO connectivity_log 
+                    (channel, event_type, status, message, details, client_info, timestamp)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    channel.strip().upper(),
+                    event_type.strip().upper(),
+                    status.strip().upper(),
+                    message.strip(),
+                    details.strip() if details else "",
+                    client_info.strip() if client_info else "",
+                    local_now
+                ))
+        except Exception as e:
+            logging.getLogger("selectra_bridge").error(f"Failed to log connectivity event: {e}")
+
+    def get_connectivity_logs(self, limit: int = 100, channel_filter: str = "ALL") -> List[Dict[str, Any]]:
+        """
+        Retrieves recent connectivity log entries with optional channel filtering.
+        """
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            if channel_filter and channel_filter.upper() != "ALL":
+                cursor.execute("""
+                    SELECT * FROM connectivity_log 
+                    WHERE channel = ? 
+                    ORDER BY id DESC LIMIT ?
+                """, (channel_filter.strip().upper(), limit))
+            else:
+                cursor.execute("""
+                    SELECT * FROM connectivity_log 
+                    ORDER BY id DESC LIMIT ?
+                """, (limit,))
+            return [dict(row) for row in cursor.fetchall()]
+
+    def get_kpi_stats(self) -> Dict[str, Any]:
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT COUNT(DISTINCT lab_order_id) FROM local_results")
+            total_samples = cursor.fetchone()[0]
+
+            cursor.execute("SELECT COUNT(*) FROM local_results WHERE status = 'Updated'")
+            updated_tests = cursor.fetchone()[0]
+
+            cursor.execute("SELECT COUNT(*) FROM local_results WHERE machine_flag IN ('Low Linearity', 'High Linearity')")
+            linearity_alerts = cursor.fetchone()[0]
+
+            cursor.execute("SELECT COUNT(*) FROM local_results WHERE status = 'UNMAPPED' OR error_message LIKE '%Unmapped%'")
+            unmapped_errors = cursor.fetchone()[0]
+
+            cursor.execute("SELECT COUNT(*) FROM local_results WHERE hhims_synced = 0 AND status != 'UNMAPPED'")
+            pending_sync = cursor.fetchone()[0]
+
+            cursor.execute("SELECT COUNT(*) FROM astm_traffic_log")
+            total_packets = cursor.fetchone()[0]
+
+            cursor.execute("SELECT COUNT(*) FROM local_mappings WHERE active = 1")
+            total_mappings = cursor.fetchone()[0]
+
+            cursor.execute("SELECT COUNT(*) FROM connectivity_log")
+            total_connectivity_events = cursor.fetchone()[0]
+
+            cursor.execute("SELECT COUNT(*) FROM worklist_query_log")
+            worklist_queries = cursor.fetchone()[0]
+
+            return {
+                "total_samples": total_samples,
+                "updated_tests": updated_tests,
+                "completed_tests": updated_tests,
+                "linearity_alerts": linearity_alerts,
+                "unmapped_errors": unmapped_errors,
+                "pending_sync": pending_sync,
+                "total_packets": total_packets,
+                "total_mappings": total_mappings,
+                "total_connectivity_events": total_connectivity_events,
+                "worklist_queries": worklist_queries
+            }
+
