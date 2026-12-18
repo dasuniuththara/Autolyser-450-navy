@@ -141,6 +141,7 @@ class AnalyzerConfig:
     machine_id: str = "AL450"
     name: str = "Dialab Autolyser 450 Biochemistry Analyzer"
     location: str = "Navy Hospital Biochemistry Lab"
+    require_mlt_validation: bool = False
 
 
 @dataclass
@@ -296,6 +297,7 @@ class AppConfig:
                 self.analyzer.machine_id = _get_str(sec, "machine_id", self.analyzer.machine_id)
                 self.analyzer.name = _get_str(sec, "name", self.analyzer.name)
                 self.analyzer.location = _get_str(sec, "location", self.analyzer.location)
+                self.analyzer.require_mlt_validation = _get_bool(sec, "require_mlt_validation", self.analyzer.require_mlt_validation)
 
             if "Logging" in parser:
                 sec = parser["Logging"]
@@ -469,6 +471,7 @@ class AppConfig:
         parser.set("Analyzer", "machine_id", str(self.analyzer.machine_id))
         parser.set("Analyzer", "name", str(self.analyzer.name))
         parser.set("Analyzer", "location", str(self.analyzer.location))
+        parser.set("Analyzer", "require_mlt_validation", "true" if self.analyzer.require_mlt_validation else "false")
 
         if not parser.has_section("Logging"):
             parser.add_section("Logging")

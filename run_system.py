@@ -20,12 +20,33 @@ from bridge_server import SelectraBridgeServer
 from web_server import run_web_server
 from config import AppConfig
 
-# Single-instance port lock (unique to Dialab Autolyser 450 Navy)
+# Single-instance lock (Windows Named Mutex immune to Windows excluded TCP port ranges)
+INSTANCE_MUTEX_NAME = "Local\\DialabAutolyser450NavyBridge_SingleInstance"
 INSTANCE_LOCK_PORT = 51545
+_instance_mutex = None
 _instance_socket = None
 
 def acquire_single_instance_lock():
-    global _instance_socket
+    global _instance_mutex, _instance_socket
+    if os.name == "nt":
+        try:
+            import ctypes
+            ERROR_ALREADY_EXISTS = 183
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+            kernel32.CreateMutexW.restype = ctypes.c_void_p
+            kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+            kernel32.CloseHandle.restype = ctypes.c_bool
+            handle = kernel32.CreateMutexW(None, False, INSTANCE_MUTEX_NAME)
+            last_err = ctypes.get_last_error()
+            if handle:
+                if last_err == ERROR_ALREADY_EXISTS:
+                    kernel32.CloseHandle(handle)
+                    return False
+                _instance_mutex = handle
+                return True
+        except Exception:
+            pass
     try:
         _instance_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         _instance_socket.bind(("127.0.0.1", INSTANCE_LOCK_PORT))
@@ -64,7 +85,7 @@ def main():
             except Exception:
                 target_port = 5156
         try:
-            webbrowser.open(f"http://localhost:{target_port}")
+            webbrowser.open(f"http://127.0.0.1:{target_port}")
         except Exception:
             pass
         sys.exit(0)
@@ -87,7 +108,7 @@ def main():
         print(f"  Secondary Socket:    TCP/IP Listener ({config.network.host}:{config.network.port})")
         print(f"  Target Machine ID:   {config.analyzer.machine_id} ({config.analyzer.name})")
         print(f"  HHIMS Database:      {config.db.host}:{config.db.port}/{config.db.database}")
-        print(f"  Management UI:       http://localhost:{web_port}")
+        print(f"  Management UI:       http://127.0.0.1:{web_port}")
         print("=" * 75)
         print("Starting background engines & launching Web UI Dashboard...\n")
 
@@ -102,9 +123,9 @@ def main():
     no_browser = "--no-browser" in sys.argv
     def _on_web_ready(bound_port):
         if not quiet_mode:
-            print(f"  Dashboard Web UI LIVE at: http://localhost:{bound_port}")
+            print(f"  Dashboard Web UI LIVE at: http://127.0.0.1:{bound_port}")
         if not no_browser:
-            threading.Timer(0.4, lambda: webbrowser.open(f"http://localhost:{bound_port}")).start()
+            threading.Timer(0.4, lambda: webbrowser.open(f"http://127.0.0.1:{bound_port}")).start()
 
     # 3. Handle graceful shutdown
     def handle_sig(sig, frame):

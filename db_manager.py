@@ -51,6 +51,7 @@ class DatabaseManager:
         self._conn = None
         self._columns_cache: Dict[str, List[str]] = {}
         self._has_proc_updateresults3: Optional[bool] = None
+        self._has_lims_mapping: Optional[bool] = None
         self._offline_until: float = 0.0
 
     def reconfigure(self, new_config: DatabaseConfig):
@@ -61,6 +62,7 @@ class DatabaseManager:
         self.last_cache_update = 0.0
         self._columns_cache.clear()
         self._has_proc_updateresults3 = None
+        self._has_lims_mapping = None
         self._offline_until = 0.0
 
     @staticmethod
@@ -251,7 +253,11 @@ class DatabaseManager:
     def load_mappings(self, force: bool = False) -> Dict[str, MappingRule]:
         """
         Loads mapping rules from `lims_mapping` for this MACHINE_ID where Active = 1.
+        On Navy HHIMS where `lims_mapping` is absent or restricted (MySQL 1142/1146),
+        caches unavailability quietly and relies on local SQLite Test Mappings.
         """
+        if self._has_lims_mapping is False:
+            return self.mapping_cache or {}
         now = time.time()
         if not force and self.mapping_cache and (now - self.last_cache_update < self.cache_ttl):
             return self.mapping_cache
@@ -296,12 +302,19 @@ class DatabaseManager:
                     )
                     new_cache[m_code] = rule
 
+                self._has_lims_mapping = True
                 self.mapping_cache = new_cache
                 self.last_cache_update = now
                 logger.info(f"Loaded {len(new_cache)} active test mappings for MACHINE_ID='{self.machine_id}'.")
                 return self.mapping_cache
 
         except Exception as e:
+            err_lower = str(e).lower()
+            if "1142" in err_lower or "command denied" in err_lower or "1146" in err_lower or "doesn't exist" in err_lower:
+                if self._has_lims_mapping is not False:
+                    logger.info("Navy HHIMS does not expose MySQL table 'lims_mapping'; using local SQLite Test Mappings.")
+                self._has_lims_mapping = False
+                return self.mapping_cache or {}
             logger.error(f"Failed to load active test mappings from database: {e}")
             if self.mapping_cache:
                 return self.mapping_cache
@@ -459,6 +472,31 @@ class DatabaseManager:
                 meta["patient_name"] = p_name
         except Exception as e:
             logger.debug(f"Could not resolve lab_order/patient info for '{order_id}': {e}")
+
+        # Navy HHIMS fallback: Lab_order_view provides Name, DOB, Gender, PHN, Lab_order_id, LABID
+        if not meta["patient_name"] or not meta["hin"]:
+            for view_name in ("Lab_order_view", "lab_order_view"):
+                try:
+                    cursor.execute(f"SELECT * FROM `{view_name}` WHERE lab_order_id = %s LIMIT 1", (order_id,))
+                    row_v = cursor.fetchone()
+                    if isinstance(row_v, dict):
+                        meta["found"] = True
+                        if not meta["hin"]:
+                            meta["hin"] = str(row_v.get("PHN") or row_v.get("phn") or row_v.get("HIN") or row_v.get("hin") or "").strip()
+                        if not meta["patient_name"]:
+                            meta["patient_name"] = str(row_v.get("Name") or row_v.get("name") or row_v.get("PatientName") or row_v.get("Full_Name_Registered") or "").strip()
+                        if not meta["patient_dob"]:
+                            dob_v = row_v.get("DOB") or row_v.get("dob") or row_v.get("DateOfBirth") or ""
+                            meta["patient_dob"] = str(dob_v).strip() if dob_v else ""
+                        if meta["patient_sex"] == "U":
+                            sex_v = str(row_v.get("Gender") or row_v.get("gender") or row_v.get("Sex") or "").strip().upper()
+                            if sex_v in ("M", "MALE", "1"):
+                                meta["patient_sex"] = "M"
+                            elif sex_v in ("F", "FEMALE", "2"):
+                                meta["patient_sex"] = "F"
+                        break
+                except Exception as ve:
+                    logger.debug(f"Navy {view_name} patient lookup skipped for '{order_id}': {ve}")
         return meta
 
     def _resolve_patient_info(self, cursor, order_id: str) -> Tuple[str, str]:
@@ -662,60 +700,63 @@ class DatabaseManager:
                     except Exception as qe1:
                         logger.debug(f"Direct lab_order_items query note for '{cand_id}': {qe1}")
 
-                    # 2. Secondary fallback: joined query with MySQL lims_mapping
-                    try:
-                        map_cols = self._get_table_columns("lims_mapping")
-                        order_clause = "AND (m.`Order` = 1 OR m.`Order` IS NULL)" if "Order" in map_cols else ""
-                        query_items = f"""
-                            SELECT i.LAB_ORDER_ID, m.MachineCode, i.LABID, i.Status
-                            FROM lab_order_items i
-                            JOIN lims_mapping m ON i.LABID = m.LABID
-                            WHERE i.LAB_ORDER_ID = %s 
-                              AND m.MACHINE_ID IN (%s, 'AL450', 'AL-450', 'AUTOLYSER450', 'DIALAB450', '2')
-                              AND m.Active = 1
-                              AND (i.Active = 1 OR i.Active IS NULL)
-                              {order_clause}
-                        """
-                        cursor.execute(query_items, (cand_id, self.machine_id))
-                        rows = cursor.fetchall()
-                        if rows:
-                            matched_order_id = cand_id
-                            for r in rows:
-                                item_status = str(r.get("Status") if isinstance(r, dict) else "").strip().lower()
-                                if item_status in ("cancelled", "canceled", "rejected"):
-                                    continue
-                                if exclude_completed and item_status in ("updated", "available", "completed"):
-                                    continue
-                                code = str(r["MachineCode"] if isinstance(r, dict) else r[1]).strip().upper()
-                                lid = str(r["LABID"] if isinstance(r, dict) else r[2]).strip()
-                                if code and code not in test_codes:
-                                    test_codes.append(code)
-                                if lid and lid not in lab_ids:
-                                    lab_ids.append(lid)
-                            if test_codes:
-                                if not order_meta.get("found"):
-                                    order_meta = self._resolve_order_and_patient(cursor, matched_order_id)
-                                    hin = hin or order_meta.get("hin", "")
-                                    p_name = p_name or order_meta.get("patient_name", "")
-                                    p_dob = p_dob or order_meta.get("patient_dob", "")
-                                    p_sex = order_meta.get("patient_sex", p_sex)
-                                    priority = order_meta.get("priority", priority)
-                                logger.info(f"Bidirectional Host Query (lims_mapping) for '{clean_order_id}': Found {len(test_codes)} tests: {test_codes}")
-                                return {
-                                    "sample_id": clean_order_id,
-                                    "hin": hin,
-                                    "patient_name": p_name,
-                                    "patient_dob": p_dob,
-                                    "patient_sex": p_sex,
-                                    "priority": priority,
-                                    "specimen_type": specimen_type,
-                                    "test_codes": test_codes,
-                                    "lab_ids": lab_ids,
-                                    "unmapped_lab_ids": [],
-                                    "source": "HHIMS"
-                                }
-                    except Exception as qe2:
-                        logger.debug(f"Joined lims_mapping query skipped for '{cand_id}': {qe2}")
+                    # 2. Secondary fallback: joined query with MySQL lims_mapping (skipped on Navy HHIMS when absent/denied)
+                    if self._has_lims_mapping is not False:
+                        try:
+                            map_cols = self._get_table_columns("lims_mapping")
+                            order_clause = "AND (m.`Order` = 1 OR m.`Order` IS NULL)" if "Order" in map_cols else ""
+                            query_items = f"""
+                                SELECT i.LAB_ORDER_ID, m.MachineCode, i.LABID, i.Status
+                                FROM lab_order_items i
+                                JOIN lims_mapping m ON i.LABID = m.LABID
+                                WHERE i.LAB_ORDER_ID = %s 
+                                  AND m.MACHINE_ID IN (%s, 'AL450', 'AL-450', 'AUTOLYSER450', 'DIALAB450', '2')
+                                  AND m.Active = 1
+                                  AND (i.Active = 1 OR i.Active IS NULL)
+                                  {order_clause}
+                            """
+                            cursor.execute(query_items, (cand_id, self.machine_id))
+                            rows = cursor.fetchall()
+                            if rows:
+                                matched_order_id = cand_id
+                                for r in rows:
+                                    item_status = str(r.get("Status") if isinstance(r, dict) else "").strip().lower()
+                                    if item_status in ("cancelled", "canceled", "rejected"):
+                                        continue
+                                    if exclude_completed and item_status in ("updated", "available", "completed"):
+                                        continue
+                                    code = str(r["MachineCode"] if isinstance(r, dict) else r[1]).strip().upper()
+                                    lid = str(r["LABID"] if isinstance(r, dict) else r[2]).strip()
+                                    if code and code not in test_codes:
+                                        test_codes.append(code)
+                                    if lid and lid not in lab_ids:
+                                        lab_ids.append(lid)
+                                if test_codes:
+                                    if not order_meta.get("found"):
+                                        order_meta = self._resolve_order_and_patient(cursor, matched_order_id)
+                                        hin = hin or order_meta.get("hin", "")
+                                        p_name = p_name or order_meta.get("patient_name", "")
+                                        p_dob = p_dob or order_meta.get("patient_dob", "")
+                                        p_sex = order_meta.get("patient_sex", p_sex)
+                                        priority = order_meta.get("priority", priority)
+                                    logger.info(f"Bidirectional Host Query (lims_mapping) for '{clean_order_id}': Found {len(test_codes)} tests: {test_codes}")
+                                    return {
+                                        "sample_id": clean_order_id,
+                                        "hin": hin,
+                                        "patient_name": p_name,
+                                        "patient_dob": p_dob,
+                                        "patient_sex": p_sex,
+                                        "priority": priority,
+                                        "specimen_type": specimen_type,
+                                        "test_codes": test_codes,
+                                        "lab_ids": lab_ids,
+                                        "unmapped_lab_ids": [],
+                                        "source": "HHIMS"
+                                    }
+                        except Exception as qe2:
+                            if "1142" in str(qe2).lower() or "1146" in str(qe2).lower():
+                                self._has_lims_mapping = False
+                            logger.debug(f"Joined lims_mapping query skipped for '{cand_id}': {qe2}")
 
                     # 2b. InternalLabNo lookup (daily lab tube IDs like 'D43', 'D108', 'E00')
                     try:
@@ -1271,6 +1312,175 @@ class DatabaseManager:
                 logger.info(f"Logged unmapped error to lims_error_log for Code='{machine_code}', Order='{lab_order_id}'.")
         except Exception as e:
             logger.error(f"Failed to insert into lims_error_log: {e}")
+
+    def discover_hhims_lab_tests(self, limit: int = 250) -> Dict[str, Any]:
+        """
+        Read-only helper to inspect real Navy HHIMS LABIDs and Test Names directly from hhims_navy_new
+        (supports lab_tests, lab_test, Lab_order_view, and recent lab_order_items).
+        """
+        result: Dict[str, Any] = {
+            "connected": False,
+            "source_table": "",
+            "accessible_tables": [],
+            "tests": [],
+            "message": "",
+        }
+        try:
+            conn = self._get_connection()
+            result["connected"] = True
+            with conn.cursor() as cursor:
+                try:
+                    cursor.execute("SHOW TABLES")
+                    trows = cursor.fetchall()
+                    result["accessible_tables"] = [
+                        str(list(r.values())[0] if isinstance(r, dict) else r[0]) for r in trows
+                    ]
+                except Exception:
+                    pass
+
+                # 1. Try catalog tables first (lab_tests / lab_test / lab_test_department)
+                for tbl in ("lab_tests", "lab_test", "Lab_tests", "lab_test_parameters"):
+                    try:
+                        cursor.execute(f"SELECT * FROM `{tbl}` LIMIT %s", (int(limit),))
+                        rows = cursor.fetchall()
+                        if rows:
+                            parsed = []
+                            for r in rows:
+                                if not isinstance(r, dict):
+                                    continue
+                                lid = str(
+                                    r.get("LABID") or r.get("labid") or r.get("LabID")
+                                    or r.get("id") or r.get("ID") or r.get("TestID") or ""
+                                ).strip()
+                                name = str(
+                                    r.get("Name") or r.get("TestName") or r.get("test_name")
+                                    or r.get("Test_Name") or r.get("LAB_TEST_NAME")
+                                    or r.get("Description") or r.get("ShortName") or ""
+                                ).strip()
+                                unit = str(r.get("Unit") or r.get("unit") or r.get("testunit") or "").strip()
+                                ref = str(r.get("Ref_range") or r.get("RefRange") or r.get("NormalRange") or "").strip()
+                                if lid:
+                                    parsed.append({
+                                        "lab_id": lid,
+                                        "test_name": name or f"HHIMS Test {lid}",
+                                        "unit": unit,
+                                        "ref_range": ref,
+                                        "sample_order": "",
+                                    })
+                            if parsed:
+                                result["source_table"] = tbl
+                                result["tests"] = parsed
+                                result["message"] = f"Loaded {len(parsed)} real HHIMS tests from `{tbl}`."
+                                return result
+                    except Exception:
+                        continue
+
+                # 2. Fallback: distinct LABIDs from Lab_order_view or recent lab_order_items
+                for view_tbl in ("Lab_order_view", "lab_order_view", "lab_order_items"):
+                    try:
+                        cursor.execute(f"SELECT * FROM `{view_tbl}` ORDER BY 1 DESC LIMIT 500")
+                        rows = cursor.fetchall()
+                        if rows:
+                            seen: Dict[str, Dict[str, Any]] = {}
+                            for r in rows:
+                                if not isinstance(r, dict):
+                                    continue
+                                lid = str(r.get("LABID") or r.get("labid") or r.get("HIMSTestID") or "").strip()
+                                if not lid or lid in seen:
+                                    continue
+                                name = str(
+                                    r.get("TestName") or r.get("test_name") or r.get("Test_Name")
+                                    or r.get("LAB_TEST_NAME") or r.get("testname") or ""
+                                ).strip()
+                                unit = str(r.get("testunit") or r.get("Unit") or "").strip()
+                                ref = str(r.get("Ref_range") or r.get("RefRange") or "").strip()
+                                sample_oid = str(
+                                    r.get("Lab_order_id") or r.get("LAB_ORDER_ID") or r.get("lab_order_id") or ""
+                                ).strip()
+                                seen[lid] = {
+                                    "lab_id": lid,
+                                    "test_name": name or f"Recent HHIMS LABID {lid}",
+                                    "unit": unit,
+                                    "ref_range": ref,
+                                    "sample_order": sample_oid,
+                                }
+                            if seen:
+                                result["source_table"] = view_tbl
+                                result["tests"] = sorted(
+                                    seen.values(),
+                                    key=lambda x: (int(x["lab_id"]) if x["lab_id"].isdigit() else 999999, x["lab_id"])
+                                )
+                                result["message"] = f"Discovered {len(seen)} active HHIMS LABIDs from recent `{view_tbl}` orders."
+                                return result
+                    except Exception:
+                        continue
+
+                result["message"] = "Connected to HHIMS, but no readable test catalog rows were found."
+        except Exception as e:
+            result["message"] = f"HHIMS unavailable: {e}"
+        return result
+
+    def lookup_patient_demographics(self, lab_order_id: str) -> Dict[str, Any]:
+        """Safely looks up patient demographics (PHN/HIN, Name, DOB, Sex) via lab_order/patient/Lab_order_view."""
+        clean_id = str(lab_order_id or "").strip()
+        if not clean_id:
+            return {}
+        try:
+            conn = self._get_connection()
+            with conn.cursor() as cursor:
+                return self._resolve_order_and_patient(cursor, clean_id)
+        except Exception:
+            return {}
+
+    def finalize_navy_hhims_order(
+        self,
+        lab_order_id: str,
+        mlt_comment: str = "",
+        status: str = "Available",
+    ) -> bool:
+        """
+        Finalizes an MLT-validated order in Navy HHIMS 3.5 (`lab_order` table),
+        stamping resultvalidatedTime = NOW(), MLT_Comment, and status = 'Available'
+        matching Navy HHIMS 3.5 workflow.
+        """
+        clean_id = str(lab_order_id or "").strip()
+        if not clean_id:
+            return False
+        local_now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        try:
+            conn = self._get_connection()
+            order_cols = self._get_table_columns("lab_order")
+            col_map = {str(c).lower(): str(c) for c in order_cols}
+            status_col = col_map.get("status", "status")
+            val_time_col = col_map.get("resultvalidatedtime")
+            comment_col = col_map.get("mlt_comment")
+            machine_col = col_map.get("machine_id")
+            res_time_col = col_map.get("machineresulttime")
+
+            set_parts = [f"`{status_col}` = %s"]
+            params: List[Any] = [status]
+            if val_time_col:
+                set_parts.append(f"`{val_time_col}` = %s")
+                params.append(local_now)
+            if comment_col and mlt_comment is not None:
+                set_parts.append(f"`{comment_col}` = %s")
+                params.append(str(mlt_comment)[:500])
+            if machine_col:
+                set_parts.append(f"`{machine_col}` = %s")
+                params.append(self.machine_id)
+            if res_time_col:
+                set_parts.append(f"`{res_time_col}` = %s")
+                params.append(local_now)
+
+            params.append(clean_id)
+            sql = f"UPDATE lab_order SET {', '.join(set_parts)} WHERE LAB_ORDER_ID = %s"
+            with conn.cursor() as cursor:
+                cursor.execute(sql, tuple(params))
+                logger.info(f"SUCCESS [MLT VALIDATE]: Finalized Navy HHIMS lab_order '{clean_id}' -> status='{status}'")
+                return True
+        except Exception as e:
+            logger.warning(f"Could not finalize lab_order header for '{clean_id}': {e}")
+            return False
 
     def close(self):
         if self._conn:

@@ -1392,6 +1392,109 @@ class TestDialabVariableSerialProtocol(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_mlt_validation_queue_and_navy_lab_order_view(self):
+        import os
+        import tempfile
+        import data_store as ds_mod
+        from db_manager import DatabaseManager
+        from astm_parser import ASTMParser
+        from bridge_server import process_parsed_session
+        from transformer import ResultTransformer
+
+        with tempfile.TemporaryDirectory() as td:
+            orig_path = ds_mod.SQLITE_DB_PATH
+            ds_mod.SQLITE_DB_PATH = os.path.join(td, "val_test.db")
+            try:
+                cfg = AppConfig()
+                cfg.analyzer.require_mlt_validation = True
+
+                pushed_calls = []
+                finalized_calls = []
+
+                class FakeDB:
+                    def get_mapping(self, code):
+                        return None
+                    def lookup_patient_demographics(self, oid):
+                        return {"hin": "06061322456", "patient_name": "Paliskara PMIR", "patient_dob": "1985-04-12", "patient_sex": "M"}
+                    def update_hhims_result(self, **kwargs):
+                        pushed_calls.append(kwargs)
+                        return True
+                    def finalize_navy_hhims_order(self, **kwargs):
+                        finalized_calls.append(kwargs)
+                        return True
+
+                astm_text = (
+                    "H|\\^&|||AL450|||||||P|1\r"
+                    "P|1\r"
+                    "O|1|262518||^^^GLU^CREE\r"
+                    "R|1|^^^GLU|98.4|mg/dL||N\r"
+                    "R|2|^^^CREE|1.12|mg/dL||N\r"
+                    "L|1|N\r"
+                )
+                sess = ASTMParser().parse_stream(astm_text)
+                import logging
+                process_parsed_session(sess, astm_text, cfg, FakeDB(), ResultTransformer(), logging.getLogger("test"), "TEST")
+
+                # Must NOT push to HHIMS before MLT validates!
+                self.assertEqual(len(pushed_calls), 0)
+                store = ds_mod.LocalDataStore(ds_mod.SQLITE_DB_PATH)
+                # Sync worker must NOT pick up INTERFACED rows
+                self.assertEqual(len(store.get_unsynced_results()), 0)
+
+                orders = store.get_validation_orders(search="262518", status_filter="INTERFACED")
+                self.assertEqual(len(orders), 1)
+                self.assertEqual(orders[0]["patient_name"], "Paliskara PMIR")
+                self.assertEqual(orders[0]["hin"], "06061322456")
+                self.assertEqual(orders[0]["interfaced_count"], 2)
+                self.assertEqual(orders[0]["order_status"], "INTERFACED")
+
+                # Simulate MLT editing and validating
+                items = store.get_order_items_for_validation("262518")
+                store.update_result_for_validation(items[0]["id"], test_value="99")
+                for it in items:
+                    store.mark_result_validated(it["id"], "MLT Karunasiri", "Sample clear", pushed_to_hhims=True)
+                orders_after = store.get_validation_orders(search="262518", status_filter="VALIDATED")
+                self.assertEqual(len(orders_after), 1)
+                self.assertEqual(orders_after[0]["order_status"], "DONE")
+                self.assertEqual(orders_after[0]["validated_by"], "MLT Karunasiri")
+
+                # Verify DatabaseManager silences lims_mapping MySQL 1142 and reads Lab_order_view
+                dbm = DatabaseManager(cfg.db, "AL450")
+                queries_run = []
+                class FakeCursor:
+                    def __enter__(self): return self
+                    def __exit__(self, *a): return False
+                    def execute(self, sql, params=None):
+                        queries_run.append(sql)
+                        if "lims_mapping" in sql.lower():
+                            raise Exception("(1142, \"SELECT command denied for table 'lims_mapping'\")")
+                        if "lab_order_view" in sql.lower():
+                            self._row = {"Name": "Paliskara PMIR", "PHN": "06061322456", "DOB": "1985-04-12", "Gender": "M"}
+                        elif "describe `lab_order`" in sql.lower():
+                            self._rows = [{"Field": "status"}, {"Field": "resultvalidatedTime"}, {"Field": "MLT_Comment"}]
+                        else:
+                            self._row = None
+                            self._rows = []
+                    def fetchone(self): return getattr(self, "_row", None)
+                    def fetchall(self): return getattr(self, "_rows", [])
+                class FakeConn:
+                    def cursor(self): return FakeCursor()
+                dbm._get_connection = lambda: FakeConn()
+                self.assertEqual(dbm.load_mappings(force=True), {})
+                self.assertIs(dbm._has_lims_mapping, False)
+                cnt_before = len(queries_run)
+                # Second call must not query MySQL again
+                self.assertEqual(dbm.load_mappings(force=True), {})
+                self.assertEqual(len(queries_run), cnt_before)
+                # Lab_order_view patient demographics
+                demo = dbm.lookup_patient_demographics("262518")
+                self.assertEqual(demo.get("patient_name"), "Paliskara PMIR")
+                self.assertEqual(demo.get("hin"), "06061322456")
+                # Finalize Navy HHIMS 3.5 order
+                self.assertTrue(dbm.finalize_navy_hhims_order("262518", mlt_comment="Verified", status="Available"))
+            finally:
+                ds_mod.SQLITE_DB_PATH = orig_path
+
 
 if __name__ == "__main__":
     unittest.main()

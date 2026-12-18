@@ -56,8 +56,8 @@ class LocalDataStore:
     zero-data-loss Store-and-Forward caching, ASTM frame audits, and offline recovery.
     """
 
-    def __init__(self, db_path: str = SQLITE_DB_PATH):
-        self.db_path = db_path
+    def __init__(self, db_path: Optional[str] = None):
+        self.db_path = db_path or SQLITE_DB_PATH
         self._init_db()
 
     @contextmanager
@@ -148,12 +148,20 @@ class LocalDataStore:
                 )
             """)
 
-            # Ensure reference_range column exists in local_results
+            # Ensure reference_range & MLT validation columns exist in local_results
             try:
                 cursor.execute("PRAGMA table_info(local_results)")
                 existing_cols = [row[1] for row in cursor.fetchall()]
-                if "reference_range" not in existing_cols:
-                    cursor.execute("ALTER TABLE local_results ADD COLUMN reference_range TEXT DEFAULT ''")
+                for col_name, col_def in (
+                    ("reference_range", "TEXT DEFAULT ''"),
+                    ("validated_by", "TEXT DEFAULT ''"),
+                    ("validated_at", "TEXT DEFAULT ''"),
+                    ("mlt_comment", "TEXT DEFAULT ''"),
+                    ("patient_dob", "TEXT DEFAULT ''"),
+                    ("patient_sex", "TEXT DEFAULT ''"),
+                ):
+                    if col_name not in existing_cols:
+                        cursor.execute(f"ALTER TABLE local_results ADD COLUMN {col_name} {col_def}")
             except Exception:
                 pass
 
@@ -325,6 +333,211 @@ class LocalDataStore:
             cursor.execute("SELECT * FROM local_results WHERE id = ?", (result_id,))
             row = cursor.fetchone()
             return dict(row) if row else None
+
+    def get_validation_orders(self, search: str = "", status_filter: str = "ALL", limit: int = 100) -> List[Dict[str, Any]]:
+        """
+        Groups analyzer results by LAB_ORDER_ID (Barcode) for the Biochemistry
+        Preview & MLT Validation worklist (Navy HHIMS 3.5 workflow).
+        """
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM local_results ORDER BY id DESC LIMIT 1000")
+            rows = [dict(r) for r in cursor.fetchall()]
+
+        grouped: Dict[str, Dict[str, Any]] = {}
+        for r in rows:
+            oid = str(r.get("lab_order_id") or "").strip() or "UNKNOWN"
+            g = grouped.get(oid)
+            if not g:
+                g = {
+                    "lab_order_id": oid,
+                    "hin": str(r.get("hin") or "").strip(),
+                    "patient_name": str(r.get("patient_name") or "").strip(),
+                    "patient_dob": str(r.get("patient_dob") or "").strip(),
+                    "patient_sex": str(r.get("patient_sex") or "").strip(),
+                    "order_date": str(r.get("received_at") or ""),
+                    "total_tests": 0,
+                    "interfaced_count": 0,
+                    "validated_count": 0,
+                    "pending_push_count": 0,
+                    "alert_count": 0,
+                    "validated_by": str(r.get("validated_by") or "").strip(),
+                    "validated_at": str(r.get("validated_at") or "").strip(),
+                    "mlt_comment": str(r.get("mlt_comment") or "").strip(),
+                    "test_codes": [],
+                    "items": [],
+                }
+                grouped[oid] = g
+
+            if not g["hin"] and r.get("hin"):
+                g["hin"] = str(r["hin"]).strip()
+            if not g["patient_name"] and r.get("patient_name"):
+                g["patient_name"] = str(r["patient_name"]).strip()
+            if not g["patient_dob"] and r.get("patient_dob"):
+                g["patient_dob"] = str(r["patient_dob"]).strip()
+            if not g["patient_sex"] and r.get("patient_sex"):
+                g["patient_sex"] = str(r["patient_sex"]).strip()
+            if not g["validated_by"] and r.get("validated_by"):
+                g["validated_by"] = str(r["validated_by"]).strip()
+            if not g["validated_at"] and r.get("validated_at"):
+                g["validated_at"] = str(r["validated_at"]).strip()
+            if not g["mlt_comment"] and r.get("mlt_comment"):
+                g["mlt_comment"] = str(r["mlt_comment"]).strip()
+
+            g["total_tests"] += 1
+            st = str(r.get("status") or "").upper()
+            flag = str(r.get("machine_flag") or "").upper()
+            if st in ("VALIDATED", "UPDATED") and int(r.get("hhims_synced") or 0) == 1:
+                g["validated_count"] += 1
+            elif st == "INTERFACED":
+                g["interfaced_count"] += 1
+            elif st == "PENDING":
+                g["pending_push_count"] += 1
+            if st in ("REFUSED", "QUARANTINED", "UNMAPPED") or "LINEARITY" in flag or flag in ("H", "L", "HIGH", "LOW"):
+                g["alert_count"] += 1
+
+            mc = str(r.get("machine_code") or "").strip()
+            if mc and mc not in g["test_codes"]:
+                g["test_codes"].append(mc)
+            g["items"].append(r)
+
+        orders = []
+        s_term = (search or "").strip().lower()
+        sf = (status_filter or "ALL").strip().upper()
+        for g in grouped.values():
+            if g["interfaced_count"] > 0:
+                g["order_status"] = "INTERFACED"
+            elif g["pending_push_count"] > 0:
+                g["order_status"] = "PENDING"
+            elif g["validated_count"] > 0 and g["validated_count"] == g["total_tests"]:
+                g["order_status"] = "DONE"
+            elif g["validated_count"] > 0:
+                g["order_status"] = "VALIDATED"
+            elif g["alert_count"] > 0:
+                g["order_status"] = "ALERT"
+            else:
+                g["order_status"] = "PENDING"
+
+            if s_term:
+                hay = f"{g['lab_order_id']} {g['hin']} {g['patient_name']} {' '.join(g['test_codes'])}".lower()
+                if s_term not in hay:
+                    continue
+            if sf and sf != "ALL":
+                if sf == "INTERFACED" and g["interfaced_count"] == 0:
+                    continue
+                elif sf in ("VALIDATED", "DONE", "REPORTED") and g["order_status"] not in ("DONE", "VALIDATED"):
+                    continue
+                elif sf == "PENDING" and g["order_status"] not in ("PENDING", "INTERFACED"):
+                    continue
+                elif sf == "ALERT" and g["alert_count"] == 0:
+                    continue
+
+            # Keep items ordered chronologically inside order preview
+            g["items"] = list(reversed(g["items"]))
+            orders.append(g)
+
+        return orders[:limit]
+
+    def get_order_items_for_validation(self, lab_order_id: str) -> List[Dict[str, Any]]:
+        clean_id = str(lab_order_id or "").strip()
+        if not clean_id:
+            return []
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT * FROM local_results WHERE lab_order_id = ? ORDER BY id ASC",
+                (clean_id,)
+            )
+            return [dict(row) for row in cursor.fetchall()]
+
+    def update_result_for_validation(
+        self,
+        result_id: int,
+        test_value: Optional[str] = None,
+        unit: Optional[str] = None,
+        reference_range: Optional[str] = None,
+        lab_id: Optional[str] = None,
+    ) -> bool:
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            sets = []
+            vals: List[Any] = []
+            if test_value is not None:
+                sets.append("test_value = ?")
+                vals.append(str(test_value).strip())
+            if unit is not None:
+                sets.append("unit = ?")
+                vals.append(str(unit).strip())
+            if reference_range is not None:
+                sets.append("reference_range = ?")
+                vals.append(str(reference_range).strip())
+            if lab_id is not None and str(lab_id).strip() != "":
+                sets.append("lab_id = ?")
+                vals.append(str(lab_id).strip())
+            if not sets:
+                return False
+            vals.append(int(result_id))
+            cursor.execute(f"UPDATE local_results SET {', '.join(sets)} WHERE id = ?", tuple(vals))
+            conn.commit()
+            return cursor.rowcount > 0
+
+    def enrich_order_patient_info(
+        self,
+        lab_order_id: str,
+        hin: str = "",
+        patient_name: str = "",
+        patient_dob: str = "",
+        patient_sex: str = "",
+    ):
+        clean_id = str(lab_order_id or "").strip()
+        if not clean_id or not (hin or patient_name or patient_dob or patient_sex):
+            return
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE local_results
+                SET hin = CASE WHEN COALESCE(hin, '') = '' THEN ? ELSE hin END,
+                    patient_name = CASE WHEN COALESCE(patient_name, '') = '' THEN ? ELSE patient_name END,
+                    patient_dob = CASE WHEN COALESCE(patient_dob, '') = '' THEN ? ELSE patient_dob END,
+                    patient_sex = CASE WHEN COALESCE(patient_sex, '') = '' THEN ? ELSE patient_sex END
+                WHERE lab_order_id = ?
+            """, (hin, patient_name, patient_dob, patient_sex, clean_id))
+            conn.commit()
+
+    def mark_result_validated(
+        self,
+        result_id: int,
+        validated_by: str,
+        mlt_comment: str,
+        pushed_to_hhims: bool,
+        error_message: str = "",
+    ):
+        local_now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        new_status = "Validated" if pushed_to_hhims else "PENDING"
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE local_results
+                SET status = ?,
+                    hhims_synced = ?,
+                    synced_at = CASE WHEN ? = 1 THEN ? ELSE synced_at END,
+                    validated_by = ?,
+                    validated_at = ?,
+                    mlt_comment = ?,
+                    error_message = ?
+                WHERE id = ?
+            """, (
+                new_status,
+                1 if pushed_to_hhims else 0,
+                1 if pushed_to_hhims else 0,
+                local_now,
+                str(validated_by or "MLT").strip()[:80],
+                local_now,
+                str(mlt_comment or "").strip()[:500],
+                None if pushed_to_hhims else (error_message or "Validated by MLT; queued for automatic push to Navy HHIMS"),
+                int(result_id),
+            ))
+            conn.commit()
 
     def get_results(self, limit: int = 100, search: str = "", status_filter: str = "") -> List[Dict[str, Any]]:
         with self._get_conn() as conn:

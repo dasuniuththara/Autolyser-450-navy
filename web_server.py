@@ -135,6 +135,12 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
             self.handle_get_results(query)
         elif path == "/api/mappings":
             self.handle_get_mappings()
+        elif path == "/api/hhims/lab-tests":
+            self.handle_get_hhims_lab_tests()
+        elif path == "/api/validation/orders":
+            self.handle_get_validation_orders(query)
+        elif path == "/api/validation/order":
+            self.handle_get_validation_order_detail(query)
         elif path == "/api/astm-traffic":
             self.handle_get_astm_traffic(query)
         elif path == "/api/connectivity-logs":
@@ -206,6 +212,12 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
             self.handle_post_variable_serial_poll(payload)
         elif path == "/api/variable-serial/push-order":
             self.handle_post_variable_serial_push_order(payload)
+        elif path == "/api/validation/validate":
+            self.handle_post_validate_order(payload)
+        elif path == "/api/config/validation-mode":
+            if not self._require_admin():
+                return
+            self.handle_post_validation_mode(payload)
         elif path == "/api/worklist/local-orders":
             self.handle_post_local_worklist_order(payload)
         elif path == "/api/worklist/simulate-scan":
@@ -293,6 +305,7 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
             "poll_interval_seconds": getattr(vs, "poll_interval_seconds", 5),
             "machine_id": config.analyzer.machine_id,
             "machine_name": config.analyzer.name,
+            "require_mlt_validation": bool(getattr(config.analyzer, "require_mlt_validation", False)),
             "db_status": "Connected (Live)" if db_connected else "Offline (SQLite Cache Active)",
             "db_connected": db_connected,
             "db_host": f"{config.db.host}:{config.db.port}/{config.db.database}",
@@ -368,7 +381,8 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
             "analyzer": {
                 "machine_id": config.analyzer.machine_id,
                 "name": config.analyzer.name,
-                "location": config.analyzer.location
+                "location": config.analyzer.location,
+                "require_mlt_validation": bool(getattr(config.analyzer, "require_mlt_validation", False))
             },
             "host_query": {
                 "enabled": config.host_query.enabled,
@@ -717,6 +731,238 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
         store = LocalDataStore()
         results = store.get_results(limit=limit, search=search, status_filter=status_filter)
         self._send_json(results)
+
+    def handle_get_hhims_lab_tests(self):
+        """Read-only lookup of live Navy HHIMS LABIDs & test names for easy mapping setup."""
+        try:
+            config = AppConfig()
+            from db_manager import DatabaseManager
+            db = DatabaseManager(config.db, config.analyzer.machine_id)
+            try:
+                data = db.discover_hhims_lab_tests(limit=300)
+            finally:
+                db.close()
+            self._send_json(data)
+        except Exception as e:
+            self._send_json({"connected": False, "tests": [], "message": f"Error: {e}"}, status=500)
+
+    def handle_get_validation_orders(self, query):
+        """Returns order-grouped Biochemistry validation worklist (Navy HHIMS 3.5 MLT validation queue)."""
+        search = query.get("search", [""])[0]
+        status_filter = query.get("status", ["ALL"])[0]
+        limit = int(query.get("limit", [100])[0])
+        store = LocalDataStore()
+        orders = store.get_validation_orders(search=search, status_filter=status_filter, limit=limit)
+        counts = {
+            "total": len(orders),
+            "interfaced": sum(1 for o in orders if o["interfaced_count"] > 0),
+            "validated": sum(1 for o in orders if o["order_status"] in ("DONE", "VALIDATED")),
+            "pending": sum(1 for o in orders if o["order_status"] in ("PENDING", "INTERFACED")),
+            "alerts": sum(1 for o in orders if o["alert_count"] > 0),
+        }
+        config = AppConfig()
+        self._send_json({
+            "require_mlt_validation": bool(getattr(config.analyzer, "require_mlt_validation", False)),
+            "counts": counts,
+            "orders": orders,
+        })
+
+    def handle_get_validation_order_detail(self, query):
+        """Returns full preview of a single barcode order, enriching patient info from Navy HHIMS Lab_order_view."""
+        sample_id = (query.get("sample_id", [""])[0] or "").strip()
+        if not sample_id:
+            self._send_json({"error": "sample_id is required"}, status=400)
+            return
+        store = LocalDataStore()
+        items = store.get_order_items_for_validation(sample_id)
+        if not items:
+            self._send_json({"error": f"No analyzer results found for barcode '{sample_id}'"}, status=404)
+            return
+
+        hin = next((str(i.get("hin") or "").strip() for i in items if i.get("hin")), "")
+        p_name = next((str(i.get("patient_name") or "").strip() for i in items if i.get("patient_name")), "")
+        p_dob = next((str(i.get("patient_dob") or "").strip() for i in items if i.get("patient_dob")), "")
+        p_sex = next((str(i.get("patient_sex") or "").strip() for i in items if i.get("patient_sex")), "")
+
+        # Live enrich from Navy HHIMS Lab_order_view if patient info is blank
+        if not p_name or not hin:
+            try:
+                config = AppConfig()
+                from db_manager import DatabaseManager
+                db = DatabaseManager(config.db, config.analyzer.machine_id)
+                try:
+                    demo = db.lookup_patient_demographics(sample_id) or {}
+                    hin = hin or str(demo.get("hin") or "").strip()
+                    p_name = p_name or str(demo.get("patient_name") or "").strip()
+                    p_dob = p_dob or str(demo.get("patient_dob") or "").strip()
+                    p_sex = p_sex or str(demo.get("patient_sex") or "").strip()
+                    if hin or p_name:
+                        store.enrich_order_patient_info(sample_id, hin, p_name, p_dob, p_sex)
+                finally:
+                    db.close()
+            except Exception:
+                pass
+
+        # Attach friendly test name from local mappings if missing
+        maps_by_code = {m["machine_code"]: m for m in store.get_mappings()}
+        for it in items:
+            mc = str(it.get("machine_code") or "").strip().upper()
+            lm = maps_by_code.get(mc)
+            if lm:
+                if not it.get("test_name") or it.get("test_name") == mc:
+                    it["test_name"] = lm.get("test_name") or mc
+                if not it.get("unit") and lm.get("unit"):
+                    it["unit"] = lm.get("unit")
+
+        validated_by = next((str(i.get("validated_by") or "").strip() for i in items if i.get("validated_by")), "")
+        validated_at = next((str(i.get("validated_at") or "").strip() for i in items if i.get("validated_at")), "")
+        mlt_comment = next((str(i.get("mlt_comment") or "").strip() for i in items if i.get("mlt_comment")), "")
+
+        config = AppConfig()
+        self._send_json({
+            "lab_order_id": sample_id,
+            "hin": hin,
+            "patient_name": p_name,
+            "patient_dob": p_dob,
+            "patient_sex": p_sex or "U",
+            "order_date": items[0].get("received_at", ""),
+            "machine_id": config.analyzer.machine_id,
+            "machine_name": config.analyzer.name,
+            "validated_by": validated_by,
+            "validated_at": validated_at,
+            "mlt_comment": mlt_comment,
+            "items": items,
+        })
+
+    def handle_post_validate_order(self, payload: Dict[str, Any]):
+        """
+        MLT Preview & Validation action: saves edited values/comments, pushes each test item to Navy HHIMS
+        (`lab_order_items` -> status='Available') and finalizes `lab_order` (`resultvalidatedTime=NOW()`,
+        `MLT_Comment`, `status='Available'`).
+        """
+        sample_id = str(payload.get("lab_order_id") or payload.get("sample_id") or "").strip()
+        validated_by = str(payload.get("validated_by") or "MLT").strip()[:80]
+        mlt_comment = str(payload.get("mlt_comment") or "").strip()[:500]
+        edited_items = payload.get("items") or []
+
+        if not sample_id:
+            self._send_json({"success": False, "error": "lab_order_id is required"}, status=400)
+            return
+
+        store = LocalDataStore()
+        for ed in edited_items:
+            if isinstance(ed, dict) and ed.get("id"):
+                store.update_result_for_validation(
+                    result_id=int(ed["id"]),
+                    test_value=ed.get("test_value"),
+                    unit=ed.get("unit"),
+                    reference_range=ed.get("reference_range"),
+                    lab_id=ed.get("lab_id"),
+                )
+
+        items = store.get_order_items_for_validation(sample_id)
+        if not items:
+            self._send_json({"success": False, "error": f"No results found for barcode '{sample_id}'"}, status=404)
+            return
+
+        selected_ids = payload.get("selected_ids")
+        if isinstance(selected_ids, list) and selected_ids:
+            sel_set = {int(x) for x in selected_ids if str(x).isdigit()}
+            target_items = [i for i in items if int(i["id"]) in sel_set]
+        else:
+            target_items = [i for i in items if str(i.get("status") or "").upper() not in ("REFUSED", "QUARANTINED")]
+
+        if not target_items:
+            self._send_json({"success": False, "error": "No valid mapped results selected to validate."}, status=400)
+            return
+
+        config = AppConfig()
+        from db_manager import DatabaseManager
+        db = DatabaseManager(config.db, config.analyzer.machine_id)
+        pushed_count = 0
+        queued_count = 0
+        try:
+            for item in target_items:
+                target_code = str(item.get("lab_id") or item.get("machine_code") or "").strip()
+                ok = db.update_hhims_result(
+                    lab_order_id=sample_id,
+                    lab_id=target_code,
+                    processed_value=str(item.get("test_value") or "").strip(),
+                    machine_flag=str(item.get("machine_flag") or "NORMAL"),
+                    raw_value=str(item.get("raw_value") or ""),
+                    machine_code=str(item.get("machine_code") or ""),
+                    unit=str(item.get("unit") or ""),
+                    ranges=str(item.get("reference_range") or ""),
+                )
+                store.mark_result_validated(
+                    result_id=int(item["id"]),
+                    validated_by=validated_by,
+                    mlt_comment=mlt_comment,
+                    pushed_to_hhims=bool(ok),
+                )
+                if ok:
+                    pushed_count += 1
+                else:
+                    queued_count += 1
+
+            header_ok = False
+            if pushed_count > 0:
+                header_ok = db.finalize_navy_hhims_order(
+                    lab_order_id=sample_id,
+                    mlt_comment=mlt_comment,
+                    status="Available",
+                )
+        finally:
+            db.close()
+
+        store.log_connectivity_event(
+            "DATABASE",
+            "MLT_VALIDATED",
+            "SUCCESS" if pushed_count > 0 else "WARNING",
+            f"MLT '{validated_by}' validated Barcode '{sample_id}': {pushed_count} pushed to Navy HHIMS, {queued_count} queued",
+            details=mlt_comment or "Navy HHIMS 3.5 Available",
+            client_info=f"{config.db.host}:{config.db.port}/{config.db.database}",
+        )
+        msg = (
+            f"Validated Barcode {sample_id} — {pushed_count} test(s) pushed to Navy HHIMS (Status: Available)."
+            if pushed_count > 0 and queued_count == 0
+            else f"Validated Barcode {sample_id} — {pushed_count} pushed, {queued_count} queued for automatic HHIMS push."
+        )
+        self._send_json({
+            "success": True,
+            "lab_order_id": sample_id,
+            "pushed_count": pushed_count,
+            "queued_count": queued_count,
+            "header_finalized": header_ok,
+            "message": msg,
+        })
+
+    def handle_post_validation_mode(self, payload: Dict[str, Any]):
+        """Toggles between MLT Validation Queue (hold as INTERFACED) and Instant Auto-Push."""
+        config = AppConfig()
+        require_val = bool(payload.get("require_mlt_validation", True))
+        config.analyzer.require_mlt_validation = require_val
+        try:
+            config.save()
+            try:
+                from bridge_server import SelectraBridgeServer
+                srv = SelectraBridgeServer.get_instance()
+                if srv:
+                    srv.reload_config()
+            except Exception:
+                pass
+            mode_label = "MLT Preview & Validation Queue" if require_val else "Instant Direct Auto-Push"
+            LocalDataStore().log_connectivity_event(
+                "SYSTEM", "VALIDATION_MODE", "INFO",
+                f"Validation workflow switched to: {mode_label}"
+            )
+            self._send_json({
+                "success": True,
+                "require_mlt_validation": require_val,
+                "message": f"Workflow mode saved: {mode_label}",
+            })
+        except Exception as e:
+            self._send_json({"success": False, "error": f"Failed to save validation mode: {e}"}, status=500)
 
     def handle_get_mappings(self):
         store = LocalDataStore()

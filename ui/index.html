@@ -216,6 +216,7 @@
     <!-- Navigation Tabs -->
     <nav class="nav-tabs">
       <button class="tab-btn active" onclick="app.switchTab('dashboard')">📊 Live Monitor</button>
+      <button class="tab-btn" onclick="app.switchTab('validation')">✅ Biochemistry Validation <span id="nav-val-badge" style="display:none; margin-left:4px; background:#f59e0b; color:#0f172a; border-radius:999px; padding:1px 6px; font-size:0.7rem; font-weight:700;">0</span></button>
       <button class="tab-btn" onclick="app.switchTab('worklist')">🔄 Live Bidirectional Worklist</button>
       <button class="tab-btn" onclick="app.switchTab('results')">📋 Specimen Results Hub</button>
       <button class="tab-btn" onclick="app.switchTab('mappings')">⚙️ Test Mappings (lims_mapping)</button>
@@ -225,6 +226,67 @@
       <button class="tab-btn" onclick="app.switchTab('settings')">🔌 TCP/IP, Serial & DB Settings</button>
     </nav>
 
+
+    <!-- TAB 1B: Biochemistry Preview & MLT Validation (Navy HHIMS 3.5 Workflow) -->
+    <section id="tab-validation" class="tab-content" style="display: none;">
+      <div class="glass-panel">
+        <div class="panel-header" style="flex-wrap: wrap; gap: 0.75rem;">
+          <div>
+            <h2 class="panel-title">✅ Biochemistry — Result Preview &amp; MLT Validation (Navy HHIMS 3.5)</h2>
+            <p style="font-size: 0.84rem; color: var(--text-secondary);">
+              Preview incoming Dialab Autolyser 450 patient reports, review values/linearity, add MLT comments, and validate directly to Navy Hospital HHIMS (<code>status = Available</code>).
+            </p>
+          </div>
+          <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+            <span id="val-mode-pill" class="badge badge-completed" style="font-size: 0.78rem; padding: 0.35rem 0.7rem;">Mode: Loading...</span>
+            <button class="btn btn-secondary btn-sm" id="btn-toggle-val-mode" onclick="app.toggleValidationMode()" title="Switch between MLT Validation Queue and Instant Direct Auto-Push (requires Admin PIN)">
+              🔁 Switch Push Mode
+            </button>
+            <button class="btn btn-primary btn-sm" onclick="app.loadValidationOrders()">🔄 Refresh Queue</button>
+          </div>
+        </div>
+
+        <!-- Search Bar (Barcode, PHN/BHT, Patient Name) -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 0.65rem; margin-bottom: 0.9rem;">
+          <input type="text" id="val-search-barcode" class="form-input" placeholder="Barcode / Sample ID (e.g. 262518)" onkeyup="if(event.key==='Enter') app.loadValidationOrders()">
+          <input type="text" id="val-search-hin" class="form-input" placeholder="PHN / BHT Number" onkeyup="if(event.key==='Enter') app.loadValidationOrders()">
+          <input type="text" id="val-search-name" class="form-input" placeholder="Patient Name or Test Code" onkeyup="if(event.key==='Enter') app.loadValidationOrders()">
+          <button class="btn btn-primary" onclick="app.loadValidationOrders()">🔍 Search</button>
+        </div>
+
+        <!-- Status Filter Chips -->
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; padding: 0.65rem 0.85rem; border-radius: 10px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148, 163, 184, 0.18);">
+          <button class="btn btn-sm btn-primary val-filter-btn" data-filter="ALL" onclick="app.setValidationFilter('ALL')">All (<span id="val-cnt-all">0</span>)</button>
+          <button class="btn btn-sm btn-secondary val-filter-btn" data-filter="INTERFACED" onclick="app.setValidationFilter('INTERFACED')">🧪 Interfaced / Ready to Validate (<span id="val-cnt-interfaced">0</span>)</button>
+          <button class="btn btn-sm btn-secondary val-filter-btn" data-filter="VALIDATED" onclick="app.setValidationFilter('VALIDATED')">✅ Validated / DONE (<span id="val-cnt-validated">0</span>)</button>
+          <button class="btn btn-sm btn-secondary val-filter-btn" data-filter="PENDING" onclick="app.setValidationFilter('PENDING')">⏳ Pending (<span id="val-cnt-pending">0</span>)</button>
+          <button class="btn btn-sm btn-secondary val-filter-btn" data-filter="ALERT" onclick="app.setValidationFilter('ALERT')">⚠️ Alerts / Refused (<span id="val-cnt-alerts">0</span>)</button>
+        </div>
+
+        <!-- Order-Grouped Biochemistry Validation Table -->
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Barcode / Order ID</th>
+                <th>Date &amp; Time</th>
+                <th>PHN / BHT</th>
+                <th>Patient Name</th>
+                <th>Tests</th>
+                <th>Total</th>
+                <th>Interfaced</th>
+                <th>Validated</th>
+                <th>Status</th>
+                <th>Preview &amp; Validate</th>
+              </tr>
+            </thead>
+            <tbody id="validation-orders-tbody">
+              <tr><td colspan="10" style="text-align: center; color: var(--text-muted); padding: 2rem;">No analyzer orders in Biochemistry Validation queue yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
 
     <!-- TAB 1: Live Monitor & Dashboard -->
     <section id="tab-dashboard" class="tab-content">
@@ -644,13 +706,43 @@
               Maps Dialab Autolyser 450 Machine Codes to Navy HHIMS LABIDs with Decimal Precision and Linearity Ranges.
             </p>
           </div>
-          <div style="display: flex; gap: 0.5rem; align-items: center;">
+          <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+            <button class="btn btn-primary" onclick="app.inspectHhimsLabTests()" title="Read live LABIDs and test names directly from Navy HHIMS MySQL">
+              🔍 Inspect Navy HHIMS LABIDs
+            </button>
             <button class="btn btn-secondary" onclick="app.loadPresetMappings()" title="Load all 23 official Navy Hospital Dialab Autolyser 450 mappings">
               ✨ Load Preset Mappings
             </button>
             <button class="btn btn-success" onclick="app.openMappingModal()">
               ➕ Add New Test Mapping
             </button>
+          </div>
+        </div>
+
+        <div id="hhims-labids-panel" style="display: none; margin-bottom: 1rem; padding: 0.9rem; border-radius: 10px; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(56, 189, 248, 0.35);">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem; flex-wrap: wrap;">
+            <div>
+              <strong style="color: #38bdf8;">🏥 Live Navy HHIMS Test Catalog / Active LABIDs</strong>
+              <span id="hhims-labids-meta" style="font-size: 0.8rem; color: var(--text-secondary); margin-left: 0.5rem;"></span>
+            </div>
+            <div style="display: flex; gap: 0.5rem; align-items: center;">
+              <input id="hhims-labids-filter" type="text" placeholder="Filter LABID or test name..." oninput="app.filterHhimsLabTests()" style="padding: 0.3rem 0.6rem; border-radius: 6px; border: 1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.8rem; width: 210px;">
+              <button class="btn btn-secondary btn-sm" onclick="document.getElementById('hhims-labids-panel').style.display='none'">✕ Close</button>
+            </div>
+          </div>
+          <div style="max-height: 260px; overflow-y: auto;">
+            <table class="data-table" style="font-size: 0.8rem;">
+              <thead>
+                <tr>
+                  <th>HHIMS LABID</th>
+                  <th>Test Name</th>
+                  <th>Unit</th>
+                  <th>Sample Barcode</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="hhims-labids-tbody"></tbody>
+            </table>
           </div>
         </div>
 
@@ -1184,6 +1276,82 @@
     </div>
   </div>
 
+  <!-- Biochemistry Report Preview & MLT Validation Modal -->
+  <div id="validation-preview-modal" class="modal-backdrop" style="display: none;">
+    <div class="modal-card" style="max-width: 960px; width: 95%; max-height: 92vh; overflow-y: auto;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem; border-bottom: 1px solid rgba(148,163,184,0.2); padding-bottom: 0.7rem;">
+        <div>
+          <h3 style="margin: 0; font-size: 1.2rem;">🧪 Biochemistry Report Preview &amp; MLT Validation</h3>
+          <span style="font-size: 0.8rem; color: var(--text-secondary);">Dialab Autolyser 450 • Navy General Hospital HHIMS 3.5</span>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="app.closeValidationModal()">✕ Close</button>
+      </div>
+
+      <!-- Patient Banner -->
+      <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.75rem; padding: 0.85rem; border-radius: 10px; background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(56, 189, 248, 0.28); margin-bottom: 1rem;">
+        <div>
+          <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">Barcode / Order ID</div>
+          <div id="vp-barcode" style="font-family: var(--font-mono); font-size: 1.05rem; font-weight: 700; color: #38bdf8;">-</div>
+        </div>
+        <div>
+          <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">PHN / BHT</div>
+          <div id="vp-hin" style="font-family: var(--font-mono); font-size: 0.95rem; font-weight: 600;">-</div>
+        </div>
+        <div>
+          <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">Patient Name</div>
+          <div id="vp-name" style="font-size: 0.95rem; font-weight: 600;">-</div>
+        </div>
+        <div>
+          <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">DOB / Sex / Received</div>
+          <div id="vp-meta" style="font-size: 0.82rem; color: var(--text-secondary);">-</div>
+        </div>
+      </div>
+
+      <!-- Editable Results Table -->
+      <div class="table-responsive" style="margin-bottom: 1rem;">
+        <table class="data-table" style="font-size: 0.84rem;">
+          <thead>
+            <tr>
+              <th style="width: 32px;">✔</th>
+              <th>Code</th>
+              <th>Test Name</th>
+              <th>HHIMS LABID</th>
+              <th>Raw</th>
+              <th>Final Result (Editable)</th>
+              <th>Unit</th>
+              <th>Ref Range</th>
+              <th>Flag</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="vp-items-tbody"></tbody>
+        </table>
+      </div>
+
+      <!-- MLT Sign-Off Inputs -->
+      <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 0.85rem; margin-bottom: 1rem;">
+        <div>
+          <label style="font-size: 0.78rem; color: var(--text-secondary);">Validated By (MLT Name / Reg No)</label>
+          <input type="text" id="vp-mlt-name" class="form-input" style="width: 100%;" placeholder="e.g. MLT Karunasiri" value="MLT">
+        </div>
+        <div>
+          <label style="font-size: 0.78rem; color: var(--text-secondary);">MLT Comment (Saved to Navy HHIMS <code>lab_order.MLT_Comment</code>)</label>
+          <input type="text" id="vp-mlt-comment" class="form-input" style="width: 100%;" placeholder="Optional clinical / sample comment...">
+        </div>
+      </div>
+
+      <div id="vp-validated-banner" style="display: none; margin-bottom: 0.9rem; padding: 0.65rem 0.9rem; border-radius: 8px; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.35); color: #34d399; font-size: 0.84rem;"></div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+        <button type="button" class="btn btn-secondary" onclick="app.printValidationReport()">🖨️ Print Report Preview</button>
+        <div style="display: flex; gap: 0.75rem;">
+          <button type="button" class="btn btn-secondary" onclick="app.closeValidationModal()">Cancel</button>
+          <button type="button" class="btn btn-success" id="btn-confirm-validate" onclick="app.confirmValidateOrder()">✅ Validate &amp; Push to Navy HHIMS</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Admin Unlock Modal -->
   <div id="admin-unlock-modal" class="modal-backdrop" style="display: none;">
     <div class="modal-card" style="max-width: 400px;">
@@ -1207,6 +1375,6 @@
   <!-- Toast Notifications Container -->
   <div id="toast-container" class="toast-container"></div>
 
-  <script src="app.js?v=2.4"></script>
+  <script src="app.js?v=2.5"></script>
 </body>
 </html>

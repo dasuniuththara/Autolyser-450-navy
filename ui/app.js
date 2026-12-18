@@ -207,6 +207,7 @@ class App {
         this.loadLiveResults();
         this.loadLogs();
       }
+      if (this.activeTab === 'validation') this.loadValidationOrders(true);
       if (this.activeTab === 'worklist') this.loadWorklistHistory();
       if (this.activeTab === 'results') this.loadAllResults();
       if (this.activeTab === 'astm') this.loadAstmTraffic();
@@ -231,6 +232,9 @@ class App {
     if (tabId === 'dashboard') {
       this.loadLiveResults();
       this.loadLogs();
+    }
+    if (tabId === 'validation') {
+      this.loadValidationOrders();
     }
     if (tabId === 'worklist') {
       this.loadWorklistHistory();
@@ -1595,6 +1599,338 @@ class App {
     } catch (e) {
       this.showToast('Network error saving Host Query settings', 'error');
     }
+  }
+
+  // =========================================================================
+  // Navy HHIMS 3.5 — Biochemistry Preview & MLT Validation Queue
+  // =========================================================================
+
+  setValidationFilter(filterName) {
+    this._valFilter = filterName || 'ALL';
+    document.querySelectorAll('.val-filter-btn').forEach(btn => {
+      const f = btn.getAttribute('data-filter');
+      btn.className = (f === this._valFilter) ? 'btn btn-sm btn-primary val-filter-btn' : 'btn btn-sm btn-secondary val-filter-btn';
+    });
+    this.loadValidationOrders();
+  }
+
+  async loadValidationOrders(silent = false) {
+    try {
+      const b = (document.getElementById('val-search-barcode')?.value || '').trim();
+      const h = (document.getElementById('val-search-hin')?.value || '').trim();
+      const n = (document.getElementById('val-search-name')?.value || '').trim();
+      const search = b || h || n;
+      const statusFilter = this._valFilter || 'ALL';
+      const qs = new URLSearchParams({ search, status: statusFilter, limit: '100' });
+      const res = await fetch(`/api/validation/orders?${qs.toString()}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      this._requireMltValidation = !!data.require_mlt_validation;
+
+      const modePill = document.getElementById('val-mode-pill');
+      if (modePill) {
+        if (this._requireMltValidation) {
+          modePill.textContent = '✅ MLT Preview & Validate Mode (Active)';
+          modePill.className = 'badge badge-completed';
+        } else {
+          modePill.textContent = '⚡ Instant Auto-Push Mode (No Hold)';
+          modePill.className = 'badge badge-normal';
+        }
+      }
+
+      const c = data.counts || {};
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      setTxt('val-cnt-all', c.total || 0);
+      setTxt('val-cnt-interfaced', c.interfaced || 0);
+      setTxt('val-cnt-validated', c.validated || 0);
+      setTxt('val-cnt-pending', c.pending || 0);
+      setTxt('val-cnt-alerts', c.alerts || 0);
+
+      const navBadge = document.getElementById('nav-val-badge');
+      if (navBadge) {
+        const pendingVal = c.interfaced || 0;
+        navBadge.textContent = pendingVal;
+        navBadge.style.display = pendingVal > 0 ? 'inline-block' : 'none';
+      }
+
+      const tbody = document.getElementById('validation-orders-tbody');
+      if (!tbody) return;
+      const orders = data.orders || [];
+      if (orders.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; color: var(--text-muted); padding: 2rem;">No analyzer orders match this filter yet.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = orders.map(o => {
+        const st = (o.order_status || 'PENDING').toUpperCase();
+        let stBadge = '<span class="badge badge-low">PENDING</span>';
+        if (st === 'DONE' || st === 'VALIDATED') {
+          stBadge = '<span class="badge badge-completed">DONE</span>';
+        } else if (st === 'INTERFACED') {
+          stBadge = '<span class="badge" style="background: rgba(245,158,11,0.18); color: #fbbf24; border: 1px solid rgba(245,158,11,0.4);">INTERFACED</span>';
+        } else if (st === 'ALERT') {
+          stBadge = '<span class="badge badge-high">ALERT</span>';
+        }
+        const codesPreview = (o.test_codes || []).slice(0, 6).join(', ') + ((o.test_codes || []).length > 6 ? '…' : '');
+        const oidEsc = this.escape(o.lab_order_id);
+        return `
+          <tr>
+            <td><strong style="font-family: var(--font-mono); color: var(--accent-cyan);">${oidEsc}</strong></td>
+            <td style="font-size: 0.78rem; color: var(--text-secondary); white-space: nowrap;">${this.escape(o.order_date || '-')}</td>
+            <td style="font-family: var(--font-mono); font-size: 0.82rem;">${this.escape(o.hin || '-')}</td>
+            <td><strong>${this.escape(o.patient_name || 'Pending HHIMS Lookup')}</strong></td>
+            <td style="font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-secondary);">${this.escape(codesPreview || '-')}</td>
+            <td><span class="badge badge-normal">${o.total_tests}</span></td>
+            <td><span class="badge" style="background: rgba(245,158,11,0.16); color: #fbbf24;">${o.interfaced_count}</span></td>
+            <td><span class="badge badge-completed">${o.validated_count}</span></td>
+            <td>${stBadge}</td>
+            <td>
+              <button class="btn btn-sm ${st === 'INTERFACED' ? 'btn-success' : 'btn-primary'}" onclick="app.openValidationPreview('${oidEsc}')">
+                ${st === 'DONE' ? '👁️ View / Re-Print' : '👁️ Preview & Validate'}
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    } catch (e) {
+      if (!silent) console.warn('Failed loading validation orders:', e);
+    }
+  }
+
+  async toggleValidationMode() {
+    const nextMode = !this._requireMltValidation;
+    try {
+      const res = await this.adminFetch('/api/config/validation-mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ require_mlt_validation: nextMode })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        this.showToast(data.message || 'Validation mode updated!', 'success');
+        this.loadValidationOrders();
+      } else if (res.status !== 401) {
+        this.showToast(data.error || 'Failed to switch validation mode', 'error');
+      }
+    } catch (e) {
+      this.showToast('Network error switching validation mode', 'error');
+    }
+  }
+
+  async openValidationPreview(sampleId) {
+    try {
+      const res = await fetch(`/api/validation/order?sample_id=${encodeURIComponent(sampleId)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        this.showToast(data.error || 'Could not load order preview', 'error');
+        return;
+      }
+      this._currentValidationOrder = data;
+
+      document.getElementById('vp-barcode').textContent = data.lab_order_id || '-';
+      document.getElementById('vp-hin').textContent = data.hin || '--';
+      document.getElementById('vp-name').textContent = data.patient_name || '--';
+      document.getElementById('vp-meta').textContent = `${data.patient_dob || '--'} • Sex: ${data.patient_sex || 'U'} • ${data.order_date || ''}`;
+
+      const mltNameEl = document.getElementById('vp-mlt-name');
+      const mltCommentEl = document.getElementById('vp-mlt-comment');
+      if (mltNameEl) mltNameEl.value = data.validated_by || localStorage.getItem('duworks_mlt_name') || 'MLT';
+      if (mltCommentEl) mltCommentEl.value = data.mlt_comment || '';
+
+      const banner = document.getElementById('vp-validated-banner');
+      if (banner) {
+        if (data.validated_at) {
+          banner.style.display = 'block';
+          banner.textContent = `✅ Previously validated by ${data.validated_by || 'MLT'} at ${data.validated_at}. You may re-validate or print preview anytime.`;
+        } else {
+          banner.style.display = 'none';
+        }
+      }
+
+      const tbody = document.getElementById('vp-items-tbody');
+      tbody.innerHTML = (data.items || []).map(it => {
+        const st = (it.status || '').toUpperCase();
+        const isRefused = (st === 'REFUSED' || st === 'QUARANTINED');
+        const flag = (it.machine_flag || 'NORMAL').toUpperCase();
+        const flagClass = (flag === 'NORMAL' || flag === 'N') ? 'badge-normal' : 'badge-high';
+        const stClass = (st === 'VALIDATED' || st === 'UPDATED') ? 'badge-completed' : (isRefused ? 'badge-high' : 'badge-low');
+        return `
+          <tr data-res-id="${it.id}">
+            <td><input type="checkbox" class="vp-row-chk" value="${it.id}" ${isRefused ? '' : 'checked'}></td>
+            <td><strong style="font-family: var(--font-mono); color: var(--accent-cyan);">${this.escape(it.machine_code)}</strong></td>
+            <td>${this.escape(it.test_name || it.machine_code)}</td>
+            <td><input type="text" class="form-input vp-labid" value="${this.escape(it.lab_id || '')}" style="width: 72px; padding: 0.22rem 0.4rem; font-family: var(--font-mono); font-size: 0.8rem;"></td>
+            <td style="font-family: var(--font-mono); color: var(--text-muted);">${this.escape(it.raw_value || '')}</td>
+            <td><input type="text" class="form-input vp-val" value="${this.escape(it.test_value || '')}" style="width: 96px; padding: 0.25rem 0.45rem; font-family: var(--font-mono); font-weight: 700; color: #34d399;"></td>
+            <td><input type="text" class="form-input vp-unit" value="${this.escape(it.unit || '')}" style="width: 74px; padding: 0.22rem 0.4rem; font-size: 0.8rem;"></td>
+            <td><input type="text" class="form-input vp-ref" value="${this.escape(it.reference_range || '')}" style="width: 100px; padding: 0.22rem 0.4rem; font-size: 0.8rem;"></td>
+            <td><span class="badge ${flagClass}" style="font-size: 0.72rem;">${this.escape(it.machine_flag || 'NORMAL')}</span></td>
+            <td><span class="badge ${stClass}" style="font-size: 0.72rem;">${this.escape(it.status || '')}</span></td>
+          </tr>
+        `;
+      }).join('');
+
+      document.getElementById('validation-preview-modal').style.display = 'flex';
+    } catch (e) {
+      this.showToast('Error loading order preview', 'error');
+    }
+  }
+
+  closeValidationModal() {
+    const m = document.getElementById('validation-preview-modal');
+    if (m) m.style.display = 'none';
+  }
+
+  async confirmValidateOrder() {
+    const order = this._currentValidationOrder;
+    if (!order) return;
+
+    const mltName = (document.getElementById('vp-mlt-name')?.value || 'MLT').trim();
+    const mltComment = (document.getElementById('vp-mlt-comment')?.value || '').trim();
+    try { localStorage.setItem('duworks_mlt_name', mltName); } catch (e) {}
+
+    const rows = Array.from(document.querySelectorAll('#vp-items-tbody tr'));
+    const editedItems = [];
+    const selectedIds = [];
+    rows.forEach(tr => {
+      const id = parseInt(tr.getAttribute('data-res-id'), 10);
+      const chk = tr.querySelector('.vp-row-chk');
+      if (chk && chk.checked) selectedIds.push(id);
+      editedItems.push({
+        id,
+        lab_id: (tr.querySelector('.vp-labid')?.value || '').trim(),
+        test_value: (tr.querySelector('.vp-val')?.value || '').trim(),
+        unit: (tr.querySelector('.vp-unit')?.value || '').trim(),
+        reference_range: (tr.querySelector('.vp-ref')?.value || '').trim(),
+      });
+    });
+
+    if (selectedIds.length === 0) {
+      this.showToast('Please select at least one valid test row to validate.', 'warning');
+      return;
+    }
+
+    const btn = document.getElementById('btn-confirm-validate');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Pushing to Navy HHIMS...'; }
+    try {
+      const res = await fetch('/api/validation/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lab_order_id: order.lab_order_id,
+          validated_by: mltName,
+          mlt_comment: mltComment,
+          items: editedItems,
+          selected_ids: selectedIds,
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        this.showToast(data.message || 'Validated & pushed to Navy HHIMS!', 'success');
+        this.closeValidationModal();
+        this.loadValidationOrders();
+        this.loadStatus();
+      } else {
+        this.showToast(data.error || 'Validation push failed', 'error');
+      }
+    } catch (e) {
+      this.showToast('Network error during validation push', 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '✅ Validate & Push to Navy HHIMS'; }
+    }
+  }
+
+  printValidationReport() {
+    const order = this._currentValidationOrder;
+    if (!order) return;
+    const rowsHtml = Array.from(document.querySelectorAll('#vp-items-tbody tr')).map(tr => {
+      const cells = tr.querySelectorAll('td');
+      const code = cells[1]?.textContent || '';
+      const name = cells[2]?.textContent || '';
+      const val = tr.querySelector('.vp-val')?.value || '';
+      const unit = tr.querySelector('.vp-unit')?.value || '';
+      const ref = tr.querySelector('.vp-ref')?.value || '';
+      const flag = cells[8]?.textContent || '';
+      return `<tr><td>${this.escape(name)} (${this.escape(code)})</td><td style="font-weight:700;">${this.escape(val)}</td><td>${this.escape(unit)}</td><td>${this.escape(ref)}</td><td>${this.escape(flag)}</td></tr>`;
+    }).join('');
+    const mltName = (document.getElementById('vp-mlt-name')?.value || 'MLT').trim();
+    const mltComment = (document.getElementById('vp-mlt-comment')?.value || '').trim();
+    const w = window.open('', '_blank', 'width=820,height=720');
+    if (!w) { this.showToast('Pop-up blocked — allow pop-ups to print preview', 'warning'); return; }
+    w.document.write(`<!DOCTYPE html><html><head><title>Biochemistry Report - ${this.escape(order.lab_order_id)}</title>
+      <style>body{font-family:Segoe UI,Arial,sans-serif;padding:24px;color:#111}h2{margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border:1px solid #cbd5e1;padding:7px 10px;text-align:left;font-size:13px}th{background:#f1f5f9}.meta{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:12px;padding:10px;background:#f8fafc;border:1px solid #cbd5e1;font-size:13px}.foot{margin-top:24px;display:flex;justify-content:space-between;font-size:12px;color:#475569}</style>
+      </head><body>
+      <h2>Navy General Hospital — Biochemistry Laboratory Report Preview</h2>
+      <div style="font-size:12px;color:#475569;">Analyzer: ${this.escape(order.machine_name || order.machine_id)} • DU Works HHIMS Bridge</div>
+      <div class="meta">
+        <div><strong>Barcode / Order ID:</strong> ${this.escape(order.lab_order_id)}</div>
+        <div><strong>PHN / BHT:</strong> ${this.escape(order.hin || '-')}</div>
+        <div><strong>Patient Name:</strong> ${this.escape(order.patient_name || '-')}</div>
+        <div><strong>DOB / Sex:</strong> ${this.escape(order.patient_dob || '-')} / ${this.escape(order.patient_sex || 'U')}</div>
+      </div>
+      <table><thead><tr><th>Test Parameter</th><th>Result</th><th>Unit</th><th>Reference Range</th><th>Flag</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+      ${mltComment ? `<p style="margin-top:14px;font-size:13px;"><strong>MLT Comment:</strong> ${this.escape(mltComment)}</p>` : ''}
+      <div class="foot"><div>Validated By: <strong>${this.escape(mltName)}</strong></div><div>Printed: ${new Date().toLocaleString()}</div></div>
+      <script>window.onload=function(){window.print();};</script></body></html>`);
+    w.document.close();
+  }
+
+  // =========================================================================
+  // Live Navy HHIMS LABID Catalog Inspector (Test Mappings helper)
+  // =========================================================================
+
+  async inspectHhimsLabTests() {
+    const panel = document.getElementById('hhims-labids-panel');
+    const meta = document.getElementById('hhims-labids-meta');
+    const tbody = document.getElementById('hhims-labids-tbody');
+    if (panel) panel.style.display = 'block';
+    if (meta) meta.textContent = 'Querying live Navy HHIMS (hhims_navy_new)...';
+    if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:1rem;">Loading live Navy HHIMS LABIDs...</td></tr>';
+    try {
+      const res = await fetch('/api/hhims/lab-tests');
+      const data = await res.json();
+      this._hhimsLabTests = data.tests || [];
+      if (meta) meta.textContent = data.message || `Found ${this._hhimsLabTests.length} entries`;
+      this.renderHhimsLabTests(this._hhimsLabTests);
+    } catch (e) {
+      if (meta) meta.textContent = 'Error querying Navy HHIMS.';
+      if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#f87171;">Could not fetch HHIMS test list.</td></tr>';
+    }
+  }
+
+  filterHhimsLabTests() {
+    const term = (document.getElementById('hhims-labids-filter')?.value || '').trim().toLowerCase();
+    const list = this._hhimsLabTests || [];
+    const filtered = term ? list.filter(t => (`${t.lab_id} ${t.test_name} ${t.sample_order}`).toLowerCase().includes(term)) : list;
+    this.renderHhimsLabTests(filtered);
+  }
+
+  renderHhimsLabTests(list) {
+    const tbody = document.getElementById('hhims-labids-tbody');
+    if (!tbody) return;
+    if (!list || list.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:1rem;">No HHIMS LABIDs found (check Navy HHIMS connection).</td></tr>';
+      return;
+    }
+    tbody.innerHTML = list.map(t => `
+      <tr>
+        <td><strong style="font-family:var(--font-mono); color:var(--accent-cyan);">${this.escape(t.lab_id)}</strong></td>
+        <td>${this.escape(t.test_name)}</td>
+        <td>${this.escape(t.unit || '-')}</td>
+        <td style="font-family:var(--font-mono); font-size:0.76rem; color:var(--text-muted);">${this.escape(t.sample_order || '-')}</td>
+        <td><button class="btn btn-sm btn-success" onclick="app.prefillMappingFromHhims('${this.escape(t.lab_id)}', '${this.escape(t.test_name)}', '${this.escape(t.unit || '')}')">➕ Map</button></td>
+      </tr>
+    `).join('');
+  }
+
+  prefillMappingFromHhims(labId, testName, unit) {
+    this.openMappingModal();
+    const lidEl = document.getElementById('map-lab-id');
+    const nameEl = document.getElementById('map-test-name');
+    const unitEl = document.getElementById('map-unit');
+    if (lidEl) lidEl.value = labId || '';
+    if (nameEl && testName && !testName.startsWith('Recent HHIMS')) nameEl.value = testName;
+    if (unitEl && unit) unitEl.value = unit;
   }
 
   showToast(message, type = 'info') {

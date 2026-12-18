@@ -205,7 +205,19 @@ def process_parsed_session(
 
     for order in session_data.orders:
         lab_order_id = order.sample_id  # Specimen ID / Barcode from 'O' Record, Field 3
-        logger.info(f"[{source_channel}] Processing LAB_ORDER_ID (Specimen ID): '{lab_order_id}' (HIN: '{order.patient_id}')")
+        p_hin = str(order.patient_id or "").strip()
+        p_name = str(order.patient_name or "").strip()
+        if lab_order_id and (not p_name or not p_hin) and hasattr(db, "lookup_patient_demographics"):
+            try:
+                demo = db.lookup_patient_demographics(lab_order_id) or {}
+                p_hin = p_hin or str(demo.get("hin") or "").strip()
+                p_name = p_name or str(demo.get("patient_name") or "").strip()
+            except Exception:
+                pass
+        logger.info(f"[{source_channel}] Processing LAB_ORDER_ID (Specimen ID): '{lab_order_id}' (HIN: '{p_hin}', Patient: '{p_name}')")
+
+        local_maps_cache = {m["machine_code"]: m for m in store.get_mappings()}
+        require_validation = bool(getattr(config.analyzer, "require_mlt_validation", False))
 
         for result in order.results:
             m_code = result.clean_machine_code  # MachineCode from 'R' Record, Field 3
@@ -218,19 +230,19 @@ def process_parsed_session(
 
             # 2. Database Mapping Query
             rule = db.get_mapping(m_code) if m_code else None
-            if rule is None and m_code:
-                local_maps = {m["machine_code"]: m for m in store.get_mappings()}
-                if m_code in local_maps:
-                    lm = local_maps[m_code]
-                    rule = MappingRule(
-                        machine_code=m_code,
-                        lab_id=lm["lab_id"],
-                        no_decimals=lm["no_decimals"],
-                        linearity_low=lm["linearity_low"],
-                        linearity_high=lm["linearity_high"],
-                        machine_id=config.analyzer.machine_id,
-                        active=1
-                    )
+            lm = local_maps_cache.get(m_code) if m_code else None
+            if rule is None and lm:
+                rule = MappingRule(
+                    machine_code=m_code,
+                    lab_id=lm["lab_id"],
+                    no_decimals=lm["no_decimals"],
+                    linearity_low=lm["linearity_low"],
+                    linearity_high=lm["linearity_high"],
+                    machine_id=config.analyzer.machine_id,
+                    active=1
+                )
+            friendly_test_name = (lm.get("test_name") if lm else "") or m_code or "UNKNOWN"
+            default_unit = result.units or (lm.get("unit") if lm else "") or ""
 
             # 3. IF NO VALID DATA (missing barcode, empty value, or unmapped test code):
             # REFUSE IT: Do NOT send any message to HHIMS! Log in our middleware!
@@ -248,16 +260,16 @@ def process_parsed_session(
                 # Store refused record in local middleware buffer
                 store.save_result({
                     "lab_order_id": lab_order_id or "NO_BARCODE",
-                    "hin": order.patient_id,
-                    "patient_name": order.patient_name,
+                    "hin": p_hin,
+                    "patient_name": p_name,
                     "machine_code": m_code,
                     "lab_id": rule.lab_id if rule else (m_code or "UNMAPPED"),
-                    "test_name": m_code or "UNKNOWN",
+                    "test_name": friendly_test_name,
                     "raw_value": raw_val,
                     "test_value": raw_val,
                     "numeric_value": None,
                     "no_decimals": rule.no_decimals if rule else 2,
-                    "unit": result.units or "",
+                    "unit": default_unit,
                     "reference_range": result.reference_range or "",
                     "machine_flag": raw_flag or "REFUSED",
                     "status": "REFUSED",
@@ -281,16 +293,16 @@ def process_parsed_session(
                 )
                 store.save_result({
                     "lab_order_id": lab_order_id,
-                    "hin": order.patient_id,
-                    "patient_name": order.patient_name,
+                    "hin": p_hin,
+                    "patient_name": p_name,
                     "machine_code": m_code,
                     "lab_id": rule.lab_id,
-                    "test_name": m_code,
+                    "test_name": friendly_test_name,
                     "raw_value": raw_val,
                     "test_value": transformed.processed_value,
                     "numeric_value": None,
                     "no_decimals": rule.no_decimals,
-                    "unit": result.units or "",
+                    "unit": default_unit,
                     "reference_range": result.reference_range or "",
                     "machine_flag": transformed.machine_flag,
                     "status": "QUARANTINED",
@@ -306,7 +318,34 @@ def process_parsed_session(
             numeric_val = transformed.numeric_value
             decimals = rule.no_decimals
 
-            # Push data to HHIMS
+            if require_validation:
+                # Navy HHIMS 3.5 MLT Validation Mode: hold as INTERFACED for MLT preview & validation
+                store.save_result({
+                    "lab_order_id": lab_order_id,
+                    "hin": p_hin,
+                    "patient_name": p_name,
+                    "machine_code": m_code,
+                    "lab_id": target_lab_id,
+                    "test_name": friendly_test_name,
+                    "raw_value": raw_val,
+                    "test_value": final_value,
+                    "numeric_value": numeric_val,
+                    "no_decimals": decimals,
+                    "unit": default_unit,
+                    "reference_range": result.reference_range or "",
+                    "machine_flag": final_flag,
+                    "status": "INTERFACED",
+                    "hhims_synced": 0,
+                    "error_message": "Interfaced — awaiting MLT preview & validation",
+                    "raw_astm_frame": combined_text[:300]
+                })
+                logger.info(
+                    f"[{source_channel}] [INTERFACED - AWAITING MLT VALIDATION] LAB_ORDER_ID: '{lab_order_id}' | "
+                    f"{m_code} -> LABID: '{target_lab_id}' | Value: '{final_value}' | Flag: '{final_flag}'"
+                )
+                continue
+
+            # Direct Auto-Push Mode: Push data directly to HHIMS
             db_success = db.update_hhims_result(
                 lab_order_id=lab_order_id,
                 lab_id=target_lab_id,
@@ -314,7 +353,7 @@ def process_parsed_session(
                 machine_flag=final_flag,
                 raw_value=raw_val,
                 machine_code=m_code,
-                unit=result.units or "",
+                unit=default_unit,
                 ranges=result.reference_range or ""
             )
 
@@ -324,16 +363,16 @@ def process_parsed_session(
             error_msg = "" if db_success else "Queued for auto-push to Navy HHIMS (offline or order not yet created)"
             store.save_result({
                 "lab_order_id": lab_order_id,
-                "hin": order.patient_id,
-                "patient_name": order.patient_name,
+                "hin": p_hin,
+                "patient_name": p_name,
                 "machine_code": m_code,
                 "lab_id": target_lab_id,
-                "test_name": m_code,
+                "test_name": friendly_test_name,
                 "raw_value": raw_val,
                 "test_value": final_value,
                 "numeric_value": numeric_val,
                 "no_decimals": decimals,
-                "unit": result.units,
+                "unit": default_unit,
                 "reference_range": result.reference_range or "",
                 "machine_flag": final_flag,
                 "status": record_status,
@@ -1049,6 +1088,12 @@ class SelectraSerialListener:
                         continue
 
                     self.last_poll_time = time.time()
+                    raw_preview = data[:200].decode("latin1", errors="replace").replace("\r", "\\r").replace("\n", "\\n")
+                    self.logger.info(f"[SERIAL {target_port}] << RECV {len(data)} bytes: {raw_preview} (Hex: {data[:30].hex()})")
+                    try:
+                        LocalDataStore().log_astm_event("IN", "RAW_INCOMING", raw_preview, raw_hex=data[:60].hex(), client_ip=target_port)
+                    except Exception:
+                        pass
                     self.buffer.extend(data)
 
                     # Process buffer stream
@@ -1226,7 +1271,7 @@ class SelectraSerialListener:
 
                         stray = self.buffer.pop(0)
                         if stray not in (0x00, 0x0A, 0x0D):
-                            self.logger.debug(f"[SERIAL] Discarded stray byte: 0x{stray:02X}")
+                            self.logger.info(f"[SERIAL {target_port}] Unframed byte: 0x{stray:02X} ({chr(stray) if 32 <= stray <= 126 else '?'})")
 
             except serial.SerialException as se:
                 self.status = "UNAVAILABLE"
