@@ -20,34 +20,45 @@ else:
 
 SQLITE_DB_PATH = os.path.join(DB_DIR, "bridge_local.db")
 
-# Canonical 23 Navy Hospital Dialab Autolyser 450 biochemistry parameter mappings
+# Official 25 Navy General Hospital (hhims_navy_new) Dialab Autolyser 450 Biochemistry mappings
+# Verified directly from live Navy HHIMS 3.5 `lab_tests` table (LABIDs 1442–1479)
 # Format: (machine_id, machine_code, lab_id, test_name, no_decimals, linearity_low, linearity_high, unit, active, allow_order)
 NAVY_AUTOLYSER450_MAPPINGS = [
-    ("AL450", "ALB",  "33",   "Serum Albumin",                1, 0.5,  8.0,    "g/dL",  1, 1),
-    ("AL450", "ALPI", "36",   "Alkaline Phosphatase (ALP)",   0, 5.0,  1500.0, "U/L",   1, 1),
-    ("AL450", "AMYI", "42",   "Serum Amylase",                1, 5.0,  2000.0, "U/L",   1, 1),
-    ("AL450", "BIDD", "77",   "Direct Bilirubin",             1, 0.05, 20.0,   "mg/dL", 1, 1),
-    ("AL450", "BILT", "137",  "Total Bilirubin",              1, 0.05, 30.0,   "mg/dL", 1, 1),
-    ("AL450", "CAAS", "138",  "Serum Calcium",                2, 2.0,  20.0,   "mg/dL", 1, 1),
-    ("AL450", "CHO",  "139",  "Total Cholesterol",            0, 10.0, 800.0,  "mg/dL", 1, 1),
-    ("AL450", "CK",   "66",   "Creatine Kinase (CK)",         1, 5.0,  2000.0, "U/L",   1, 1),
-    ("AL450", "CREE", "71",   "Serum Creatinine",             2, 0.10, 25.0,   "mg/dL", 1, 1),
-    ("AL450", "CRP",  "68",   "C-Reactive Protein (CRP)",     1, 0.2,  300.0,  "mg/L",  1, 0),
-    ("AL450", "CRPN", "68",   "CRP (Navy Primary Code)",      1, 0.2,  300.0,  "mg/L",  1, 1),
-    ("AL450", "GGT",  "86",   "Gamma-GT (GGT)",               0, 2.0,  1200.0, "U/L",   1, 1),
-    ("AL450", "GLU",  "80",   "Blood Glucose (FBS/RBS/PPBS)", 0, 10.0, 600.0,  "mg/dL", 1, 1),
-    ("AL450", "GOT",  "49",   "AST (SGOT)",                   0, 2.0,  600.0,  "U/L",   1, 1),
-    ("AL450", "GPT",  "39",   "ALT (SGPT)",                   0, 2.0,  600.0,  "U/L",   1, 1),
-    ("AL450", "HDL",  "90",   "HDL Cholesterol",              0, 3.0,  180.0,  "mg/dL", 1, 1),
-    ("AL450", "PHO",  "121",  "Serum Phosphorus",             2, 0.5,  20.0,   "mg/dL", 1, 1),
-    ("AL450", "PT",   "1081", "Total Protein",                1, 1.0,  15.0,   "g/dL",  1, 1),
-    ("AL450", "TRI",  "144",  "Triglycerides",                0, 10.0, 1000.0, "mg/dL", 1, 1),
-    ("AL450", "UAT",  "149",  "Serum Uric Acid",              1, 0.5,  25.0,   "mg/dL", 1, 1),
-    ("AL450", "URE",  "1080", "Blood Urea",                   1, 2.0,  300.0,  "mg/dL", 1, 1),
-    ("AL450", "LDLC", "141",  "LDL Cholesterol (Calculated)", 1, 5.0,  500.0,  "mg/dL", 1, 0),
-    ("AL450", "TCR",  "142",  "Total Chol / HDL Ratio",       2, 0.5,  20.0,   "ratio", 1, 0),
+    ("AL450", "ALB",  "1450", "Albumin",                              1, 0.5,  8.0,    "g/dl",  1, 1),
+    ("AL450", "ALPI", "1444", "ALP - Alkaline Phosphatase",           0, 5.0,  1500.0, "U/L",   1, 1),
+    ("AL450", "AMYI", "1479", "Serum Amylase",                        1, 5.0,  2000.0, "U/L",   1, 1),
+    ("AL450", "BIDD", "1446", "Direct Bilirubin",                     1, 0.05, 20.0,   "mg/dl", 1, 1),
+    ("AL450", "BILT", "1445", "Total Bilirubin",                      1, 0.05, 30.0,   "mg/dl", 1, 1),
+    ("AL450", "CAAS", "1470", "Serum Calcium",                        2, 2.0,  20.0,   "mg/dl", 1, 1),
+    ("AL450", "CHO",  "1457", "Total Cholesterol",                    0, 10.0, 800.0,  "mg/dl", 1, 1),
+    ("AL450", "CK",   "1476", "CK - CPK",                             1, 5.0,  2000.0, "IU/L",  1, 1),
+    ("AL450", "CREE", "1469", "Serum Creatinine",                     2, 0.10, 25.0,   "mg/dl", 1, 1),
+    ("AL450", "CRP",  "1477", "CRP (Alias)",                          1, 0.2,  300.0,  "mg/l",  1, 0),
+    ("AL450", "CRPN", "1477", "CRP",                                  1, 0.2,  300.0,  "mg/l",  1, 1),
+    ("AL450", "GGT",  "1448", "GGT - Gamma Glutamyl Transpeptidase",  0, 2.0,  1200.0, "IU/L",  1, 1),
+    ("AL450", "GLU",  "1452", "Blood Glucose (FBS/RBS/PPBS)",         0, 10.0, 600.0,  "mg/dl", 1, 1),
+    ("AL450", "GOT",  "1442", "AST - SGOT",                           0, 2.0,  600.0,  "U/L",   1, 1),
+    ("AL450", "GPT",  "1443", "ALT - SGPT",                           0, 2.0,  600.0,  "U/L",   1, 1),
+    ("AL450", "HDL",  "1458", "HDL Cholesterol",                      0, 3.0,  180.0,  "mg/dl", 1, 1),
+    ("AL450", "LDH",  "1475", "LDH - Lactate Dehydrogenase",          0, 10.0, 3000.0, "U/L",   1, 1),
+    ("AL450", "MG",   "1478", "Serum Magnesium",                      2, 0.2,  10.0,   "mg/dl", 1, 1),
+    ("AL450", "PHO",  "1471", "Serum Phosphorus",                     2, 0.5,  20.0,   "mg/dl", 1, 1),
+    ("AL450", "PT",   "1449", "Total Protein",                        1, 1.0,  15.0,   "g/dl",  1, 1),
+    ("AL450", "TRI",  "1460", "Triglyceride",                         0, 10.0, 1000.0, "mg/dl", 1, 1),
+    ("AL450", "UAT",  "1472", "Serum Uric Acid",                      1, 0.5,  25.0,   "mg/dl", 1, 1),
+    ("AL450", "URE",  "1468", "Blood Urea",                           1, 2.0,  300.0,  "mg/dl", 1, 1),
+    ("AL450", "LDLC", "1459", "LDL Cholesterol (Calculated)",         1, 5.0,  500.0,  "mg/dl", 1, 0),
+    ("AL450", "TCR",  "1461", "CHO-HDL Ratio",                        2, 0.5,  20.0,   "ratio", 1, 0),
 ]
 NAVY_AUTOLYSER250_MAPPINGS = NAVY_AUTOLYSER450_MAPPINGS
+
+# Legacy (eHealthcare guardianlab) LABIDs shipped in earlier builds -> auto-migrated on startup
+LEGACY_NAVY_LABIDS = {
+    "ALB": "33", "ALPI": "36", "AMYI": "42", "BIDD": "77", "BILT": "137", "CAAS": "138",
+    "CHO": "139", "CK": "66", "CREE": "71", "CRP": "68", "CRPN": "68", "GGT": "86",
+    "GLU": "80", "GOT": "49", "GPT": "39", "HDL": "90", "PHO": "121", "PT": "1081",
+    "TRI": "144", "UAT": "149", "URE": "1080", "LDLC": "141", "TCR": "142",
+}
 
 
 class LocalDataStore:
@@ -222,7 +233,37 @@ class LocalDataStore:
                     (machine_id, machine_code, lab_id, test_name, no_decimals, linearity_low, linearity_high, unit, active, allow_order)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, NAVY_AUTOLYSER450_MAPPINGS)
+            else:
+                self._migrate_legacy_navy_labids(cursor, NAVY_AUTOLYSER450_MAPPINGS)
             conn.commit()
+
+    @staticmethod
+    def _migrate_legacy_navy_labids(cursor, official_rows):
+        """
+        Upgrades installations seeded with legacy eHealthcare/guardianlab LABIDs (33, 36, 49, 71, 80, 1080...)
+        to the real Navy HHIMS 3.5 `lab_tests` LABIDs (1442-1479). Only rows still holding the
+        exact legacy ID are changed, so hospital custom edits are preserved.
+        """
+        try:
+            for row in official_rows:
+                m_code, new_lid, t_name, unit = row[1], row[2], row[3], row[7]
+                legacy_lid = LEGACY_NAVY_LABIDS.get(m_code)
+                if legacy_lid:
+                    cursor.execute(
+                        "UPDATE local_mappings SET lab_id = ?, test_name = ?, unit = ?, updated_at = CURRENT_TIMESTAMP "
+                        "WHERE machine_code = ? AND lab_id = ?",
+                        (new_lid, t_name, unit, m_code, legacy_lid),
+                    )
+                cursor.execute(
+                    """
+                    INSERT OR IGNORE INTO local_mappings
+                    (machine_id, machine_code, lab_id, test_name, no_decimals, linearity_low, linearity_high, unit, active, allow_order)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    row,
+                )
+        except Exception as e:
+            logger.warning(f"Legacy Navy LABID migration skipped: {e}")
 
     def log_astm_event(
         self,

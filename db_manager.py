@@ -38,7 +38,8 @@ class DatabaseManager:
     """
 
     ALTERNATE_LABIDS = {
-        "GLU": ("80", "125", "128"),
+        "GLU": ("1452", "1453", "1454", "1455", "1456", "1462", "1463", "1464", "1465", "1466", "1467", "80", "125", "128"),
+        "1452": ("1452", "1453", "1454", "1455", "1456", "1462", "1463", "1464", "1465", "1466", "1467"),
         "80": ("80", "125", "128"),
     }
 
@@ -384,9 +385,9 @@ class DatabaseManager:
 
         # Remove from non_orderable if an orderable alias exists for the same LABID
         non_orderable_lids -= set(reverse_map.keys())
-        if "80" in reverse_map:
-            glu_code = reverse_map["80"]
-            for alt_lid in ("125", "128"):
+        glu_code = reverse_map.get("1452") or reverse_map.get("80")
+        if glu_code:
+            for alt_lid in ("1452", "1453", "1454", "1455", "1456", "1462", "1463", "1464", "1465", "1466", "1467", "80", "125", "128"):
                 if alt_lid not in reverse_map:
                     reverse_map[alt_lid] = glu_code
         return reverse_map, non_orderable_lids
@@ -1127,12 +1128,16 @@ class DatabaseManager:
                 machine_unit_col = col_map.get("machineunit")
                 machine_ref_col = col_map.get("machinerefrange")
                 ref_range_col = col_map.get("ref_range")
-                status_val = "Available" if ref_range_col and "testvalue" in col_map and col_map["testvalue"] == "testvalue" else "Updated"
+                result_date_col = col_map.get("resultdate")
+                status_val = "Available" if ref_range_col else "Updated"
 
                 set_clauses = [f"`{test_val_col}` = %s", f"`{status_col}` = %s"]
                 params: List[Any] = [processed_value, status_val]
                 if not col_map or "lastupdate" in col_map:
                     set_clauses.append(f"`{last_update_col}` = %s")
+                    params.append(local_now)
+                if result_date_col:
+                    set_clauses.append(f"`{result_date_col}` = %s")
                     params.append(local_now)
                 if not col_map or "machineflag" in col_map:
                     set_clauses.append(f"`{flag_col}` = %s")
