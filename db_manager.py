@@ -5,6 +5,7 @@ Navy Hospital HHIMS Middleware Integration Specification
 
 import time
 import logging
+import threading
 from datetime import datetime
 from typing import Optional, Dict, List, Any, Tuple, Set
 from config import DatabaseConfig
@@ -82,11 +83,25 @@ class DatabaseManager:
         self.mapping_cache: Dict[str, MappingRule] = {}
         self.last_cache_update: float = 0.0
         self.cache_ttl: float = 60.0  # 1 minute cache TTL
-        self._conn = None
+        self._local_conn = threading.local()
+        self._conn_lock = threading.Lock()
+        self._all_conns: List[Any] = []
         self._columns_cache: Dict[str, List[str]] = {}
         self._has_proc_updateresults3: Optional[bool] = None
         self._has_lims_mapping: Optional[bool] = None
         self._offline_until: float = 0.0
+
+    @property
+    def _conn(self):
+        return getattr(self._local_conn, "conn", None)
+
+    @_conn.setter
+    def _conn(self, value):
+        self._local_conn.conn = value
+        if value is not None:
+            with self._conn_lock:
+                if value not in self._all_conns:
+                    self._all_conns.append(value)
 
     def reconfigure(self, new_config: DatabaseConfig):
         """Reconfigures database parameters and resets connections."""
@@ -106,7 +121,8 @@ class DatabaseManager:
             "2003", "2006", "2013", "can't connect", "timed out",
             "actively refused", "10060", "10061", "lost connection",
             "no mysql driver", "not installed", "unable to connect",
-            "offline backoff"
+            "offline backoff", "packet sequence number", "read of closed file",
+            "already closed", "nonetype"
         ))
 
     def _get_connection(self):
@@ -1532,9 +1548,12 @@ class DatabaseManager:
             return False
 
     def close(self):
-        if self._conn:
+        with self._conn_lock:
+            conns = list(self._all_conns)
+            self._all_conns.clear()
+        for c in conns:
             try:
-                self._conn.close()
+                c.close()
             except Exception:
                 pass
-            self._conn = None
+        self._conn = None
