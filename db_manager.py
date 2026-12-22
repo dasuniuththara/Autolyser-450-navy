@@ -38,9 +38,42 @@ class DatabaseManager:
     """
 
     ALTERNATE_LABIDS = {
-        "GLU": ("1452", "1453", "1454", "1455", "1456", "1462", "1463", "1464", "1465", "1466", "1467", "80", "125", "128"),
-        "1452": ("1452", "1453", "1454", "1455", "1456", "1462", "1463", "1464", "1465", "1466", "1467"),
+        "GLU": (
+            "1452", "1453", "1454", "1455", "1456", "1462", "1463", "1464", "1465", "1466", "1467",
+            "710", "711", "712", "717", "718", "771", "774", "776", "777", "778", "779", "780",
+            "890", "891", "902", "914", "918", "921", "962", "1372", "1411", "1422", "1498",
+            "1544", "1545", "1585", "80", "125", "128",
+        ),
+        "1452": (
+            "1452", "1453", "1454", "1455", "1456", "1462", "1463", "1464", "1465", "1466", "1467",
+            "710", "711", "712", "717", "718", "771", "774", "776", "777", "778", "779", "780",
+            "890", "891", "902", "914", "918", "921", "962", "1372", "1411", "1422", "1498",
+            "1544", "1545", "1585",
+        ),
         "80": ("80", "125", "128"),
+        "GOT": ("1442", "1363", "1552", "1362"),
+        "GPT": ("1443", "1365", "1553", "1364"),
+        "ALPI": ("1444", "937", "1554"),
+        "BILT": ("1445", "1596"),
+        "BIDD": ("1446", "954"),
+        "GGT": ("1448", "1555"),
+        "PT": ("1449", "957"),
+        "ALB": ("1450", "1494", "968"),
+        "CHO": ("1457", "923", "940", "963", "1413", "1424", "1502", "1549"),
+        "HDL": ("1458", "941", "964", "1339", "1414", "1425", "1547"),
+        "LDLC": ("1459", "942", "965", "1340", "1415", "1426", "1503", "1548"),
+        "TRI": ("1460", "943", "966", "1341", "1416", "1427", "1504", "1550"),
+        "TCR": ("1461", "944", "967", "1342", "1417", "1428", "1505", "1506", "1551"),
+        "URE": ("1468", "916", "1376", "1543"),
+        "CREE": ("1469", "917", "1595"),
+        "CAAS": ("1470", "1493"),
+        "UAT": ("1472", "826"),
+        "NA": ("1473", "1367", "1541"),
+        "K": ("1474", "1368", "1542"),
+        "LDH": ("1475", "770"),
+        "HBA1C": ("1482", "1546"),
+        "GLOB": ("1451", "792"),
+        "UMA": ("1193", "1192"),
     }
 
     def __init__(self, config: DatabaseConfig, machine_id: str = "AL450"):
@@ -385,11 +418,22 @@ class DatabaseManager:
 
         # Remove from non_orderable if an orderable alias exists for the same LABID
         non_orderable_lids -= set(reverse_map.keys())
-        glu_code = reverse_map.get("1452") or reverse_map.get("80")
-        if glu_code:
-            for alt_lid in ("1452", "1453", "1454", "1455", "1456", "1462", "1463", "1464", "1465", "1466", "1467", "80", "125", "128"):
-                if alt_lid not in reverse_map:
-                    reverse_map[alt_lid] = glu_code
+        # Propagate all Navy clinic/panel alternate LABIDs to their canonical MachineCode
+        for mcode, alt_lids in self.ALTERNATE_LABIDS.items():
+            if mcode in ("80", "1452"):
+                continue
+            target_code = mcode
+            if mcode == "GLU":
+                target_code = reverse_map.get("1452") or reverse_map.get("80") or "GLU"
+            if mcode in non_orderable_lids or mcode in ("LDLC", "TCR", "GLOB", "INDB", "EGFR", "CCAL"):
+                for alt_lid in alt_lids:
+                    if alt_lid not in reverse_map:
+                        non_orderable_lids.add(alt_lid)
+                continue
+            if target_code in reverse_map.values() or target_code == "GLU":
+                for alt_lid in alt_lids:
+                    if alt_lid not in reverse_map:
+                        reverse_map[alt_lid] = target_code
         return reverse_map, non_orderable_lids
 
     def _build_reverse_mapping(self, orderable_only: bool = True) -> Dict[str, str]:
