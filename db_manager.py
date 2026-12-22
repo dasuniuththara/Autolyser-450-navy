@@ -536,9 +536,9 @@ class DatabaseManager:
 
         # Navy HHIMS fallback: Lab_order_view provides Name, DOB, Gender, PHN, Lab_order_id, LABID
         if not meta["patient_name"] or not meta["hin"]:
-            for view_name in ("Lab_order_view", "lab_order_view"):
+            for view_name in ("lab_intergration`.`Lab_order_view", "Lab_order_view", "lab_order_view"):
                 try:
-                    cursor.execute(f"SELECT * FROM `{view_name}` WHERE lab_order_id = %s LIMIT 1", (order_id,))
+                    cursor.execute(f"SELECT * FROM `{view_name}` WHERE LAB_ORDER_ID = %s LIMIT 1", (order_id,))
                     row_v = cursor.fetchone()
                     if isinstance(row_v, dict):
                         meta["found"] = True
@@ -1441,7 +1441,7 @@ class DatabaseManager:
                         continue
 
                 # 2. Fallback: distinct LABIDs from Lab_order_view or recent lab_order_items
-                for view_tbl in ("Lab_order_view", "lab_order_view", "lab_order_items"):
+                for view_tbl in ("lab_intergration`.`Lab_order_view", "Lab_order_view", "lab_order_view", "lab_order_items"):
                     try:
                         cursor.execute(f"SELECT * FROM `{view_tbl}` ORDER BY 1 DESC LIMIT 500")
                         rows = cursor.fetchall()
