@@ -347,6 +347,9 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
                 "enabled": config.network.enabled,
                 "host": config.network.host,
                 "port": config.network.port,
+                "tcp_role": getattr(config.network, "tcp_role", "SERVER"),
+                "remote_host": getattr(config.network, "remote_host", ""),
+                "remote_port": getattr(config.network, "remote_port", 5000),
                 "timeout": config.network.timeout,
                 "handshake_timeout": config.network.handshake_timeout,
                 "buffer_size": config.network.buffer_size
@@ -475,6 +478,14 @@ class BridgeAPIHandler(SimpleHTTPRequestHandler):
             config.network.host = str(payload["host"]).strip()
         if "port" in payload:
             config.network.port = int(payload["port"])
+        if payload.get("tcp_role"):
+            role = str(payload["tcp_role"]).strip().upper()
+            if role in ("SERVER", "CLIENT", "BOTH"):
+                config.network.tcp_role = role
+        if "remote_host" in payload:
+            config.network.remote_host = str(payload["remote_host"]).strip()
+        if payload.get("remote_port"):
+            config.network.remote_port = int(payload["remote_port"])
         if "timeout" in payload:
             config.network.timeout = int(payload["timeout"])
         if "handshake_timeout" in payload:

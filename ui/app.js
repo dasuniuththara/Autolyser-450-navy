@@ -797,12 +797,18 @@ class App {
       // Populate Network
       if (data.network) {
         const n = data.network;
+        const roleEl = document.getElementById('net-tcp-role');
         const hostEl = document.getElementById('net-host');
         const portEl = document.getElementById('net-port');
+        const remHostEl = document.getElementById('net-remote-host');
+        const remPortEl = document.getElementById('net-remote-port');
         const timeoutEl = document.getElementById('net-timeout');
         const hsEl = document.getElementById('net-handshake');
 
+        if (roleEl) roleEl.value = n.tcp_role || 'SERVER';
         if (hostEl) hostEl.value = n.host || '0.0.0.0';
+        if (remHostEl) remHostEl.value = n.remote_host || '';
+        if (remPortEl) remPortEl.value = n.remote_port || 5000;
         const qHostEl = document.getElementById('quick-tcp-host');
         if (qHostEl) qHostEl.value = n.host || '0.0.0.0';
         const qPortEl = document.getElementById('quick-tcp-port');
@@ -989,8 +995,11 @@ class App {
   async saveNetworkSettings(event) {
     event.preventDefault();
     const payload = {
+      tcp_role: document.getElementById('net-tcp-role')?.value || 'SERVER',
       host: document.getElementById('net-host').value.trim(),
       port: parseInt(document.getElementById('net-port').value) || 5001,
+      remote_host: (document.getElementById('net-remote-host')?.value || '').trim(),
+      remote_port: parseInt(document.getElementById('net-remote-port')?.value) || 5000,
       timeout: parseInt(document.getElementById('net-timeout').value) || 30,
       handshake_timeout: parseFloat(document.getElementById('net-handshake').value) || 2.0
     };

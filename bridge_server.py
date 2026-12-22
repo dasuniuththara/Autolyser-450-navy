@@ -1848,30 +1848,46 @@ class SelectraBridgeServer:
         )
         self.serial_thread.start()
 
-        # 2. Start TCP Socket Listener (if enabled)
+        # 2. Start TCP Socket Listener / Client Connector (if enabled)
         if self.config.network.enabled:
-            self.server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            self.server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            self.is_running = True
+            tcp_role = str(getattr(self.config.network, "tcp_role", "SERVER")).upper()
+            remote_host = str(getattr(self.config.network, "remote_host", "") or "").strip()
+            remote_port = int(getattr(self.config.network, "remote_port", 5000) or 5000)
 
-            tcp_info = f"{self.config.network.host}:{self.config.network.port}"
-            try:
-                self.server_sock.bind((self.config.network.host, self.config.network.port))
-                self.server_sock.listen(15)
-                self.is_running = True
-                self.logger.info(f"TCP Listener ready on {tcp_info}")
-                self.store.log_connectivity_event("TCP", "LISTENING", "SUCCESS", f"TCP Socket Listener ready on {tcp_info}", client_info=tcp_info)
-            except Exception as e:
-                self.logger.warning(f"TCP bind on {tcp_info} failed ({e}). Attempting fallback bind to 0.0.0.0:{self.config.network.port}...")
+            if tcp_role in ("CLIENT", "BOTH") and remote_host:
+                threading.Thread(
+                    target=self._run_tcp_client_loop,
+                    args=(remote_host, remote_port),
+                    name=f"TCP-Client-{remote_host}:{remote_port}",
+                    daemon=True,
+                ).start()
+
+            if tcp_role in ("SERVER", "BOTH"):
+                self.server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                self.server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+                tcp_info = f"{self.config.network.host}:{self.config.network.port}"
                 try:
-                    self.server_sock.bind(("0.0.0.0", self.config.network.port))
+                    self.server_sock.bind((self.config.network.host, self.config.network.port))
                     self.server_sock.listen(15)
                     self.is_running = True
-                    fallback_info = f"0.0.0.0:{self.config.network.port}"
-                    self.logger.info(f"TCP Listener ready on fallback address {fallback_info}")
-                    self.store.log_connectivity_event("TCP", "LISTENING", "SUCCESS", f"TCP Socket Listener ready on fallback address 0.0.0.0:{self.config.network.port}", client_info=fallback_info)
-                except Exception as fe:
-                    self.logger.error(f"TCP listener bind failed: {fe}")
-                    self.store.log_connectivity_event("TCP", "ERROR", "ERROR", f"TCP listener bind failed: {fe}", client_info=tcp_info)
+                    self.logger.info(f"TCP Listener ready on {tcp_info}")
+                    self.store.log_connectivity_event("TCP", "LISTENING", "SUCCESS", f"TCP Socket Listener ready on {tcp_info}", client_info=tcp_info)
+                except Exception as e:
+                    self.logger.warning(f"TCP bind on {tcp_info} failed ({e}). Attempting fallback bind to 0.0.0.0:{self.config.network.port}...")
+                    try:
+                        self.server_sock.bind(("0.0.0.0", self.config.network.port))
+                        self.server_sock.listen(15)
+                        self.is_running = True
+                        fallback_info = f"0.0.0.0:{self.config.network.port}"
+                        self.logger.info(f"TCP Listener ready on fallback address {fallback_info}")
+                        self.store.log_connectivity_event("TCP", "LISTENING", "SUCCESS", f"TCP Socket Listener ready on fallback address 0.0.0.0:{self.config.network.port}", client_info=fallback_info)
+                    except Exception as fe:
+                        self.logger.error(f"TCP listener bind failed: {fe}")
+                        self.store.log_connectivity_event("TCP", "ERROR", "ERROR", f"TCP listener bind failed: {fe}", client_info=tcp_info)
+            else:
+                self.is_running = True
         else:
             self.is_running = True
             self.logger.info("[TCP] TCP Socket Listener disabled in config.ini")
@@ -1911,6 +1927,57 @@ class SelectraBridgeServer:
                 self.logger.error(f"Server exception: {e}", exc_info=True)
         finally:
             self.stop()
+
+    def _run_tcp_client_loop(self, remote_host: str, remote_port: int):
+        """
+        Active TCP Client connector for 2-PC setups where Dialab Autolyser 450 Operative software
+        acts as a TCP Server (e.g., 10.40.14.211:5000). Auto-reconnects every 3 seconds.
+        """
+        target = f"{remote_host}:{remote_port}"
+        last_err_log = 0.0
+        self.logger.info(f"[TCP-CLIENT] Starting active TCP client connector -> {target}")
+        while self.is_running and self.config.network.enabled:
+            sock = None
+            try:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.settimeout(5.0)
+                sock.connect((remote_host, int(remote_port)))
+                self.logger.info(f"[TCP-CLIENT] Connected to Dialab Autolyser 450 at {target}")
+                self.store.log_connectivity_event(
+                    "TCP", "CLIENT_CONNECTED", "SUCCESS",
+                    f"Connected as TCP Client to Dialab Autolyser 450 ({target})",
+                    client_info=target,
+                )
+                handler = SelectraSessionHandler(
+                    client_sock=sock,
+                    client_addr=(remote_host, int(remote_port)),
+                    config=self.config,
+                    db_manager=self.db,
+                    transformer=self.transformer,
+                    parser=self.parser,
+                    logger=self.logger,
+                )
+                handler.handle()
+            except Exception as e:
+                now = time.time()
+                if now - last_err_log > 30:
+                    self.logger.warning(f"[TCP-CLIENT] Waiting for Autolyser 450 TCP Server at {target}: {e}")
+                    self.store.log_connectivity_event(
+                        "TCP", "CLIENT_RETRY", "WARNING",
+                        f"Waiting for Autolyser 450 at {target}: {e}",
+                        client_info=target,
+                    )
+                    last_err_log = now
+            finally:
+                if sock:
+                    try:
+                        sock.close()
+                    except Exception:
+                        pass
+            for _ in range(3):
+                if not self.is_running:
+                    break
+                time.sleep(1.0)
 
     def get_serial_status(self) -> Dict[str, Any]:
         return {

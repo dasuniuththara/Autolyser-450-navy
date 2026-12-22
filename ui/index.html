@@ -958,13 +958,34 @@
 
           <form id="network-form" onsubmit="app.saveNetworkSettings(event)" style="display: flex; flex-direction: column; gap: 0.75rem;">
             <div>
-              <label style="font-size: 0.75rem; color: var(--text-secondary);">Bind IP / Host (0.0.0.0 for all adapters, or specific lab PC IP)</label>
-              <input type="text" id="net-host" class="form-input" value="0.0.0.0" style="width: 100%;" required>
+              <label style="font-size: 0.75rem; color: var(--text-secondary);">TCP Connection Role (2-PC Setup)</label>
+              <select id="net-tcp-role" class="form-select" style="width: 100%;">
+                <option value="SERVER">SERVER — Listen for Analyzer (Analyzer connects to this PC)</option>
+                <option value="CLIENT">CLIENT — Connect to Analyzer PC (e.g. 10.40.14.211)</option>
+                <option value="BOTH">BOTH — Listen AND Connect to Analyzer PC</option>
+              </select>
             </div>
 
-            <div>
-              <label style="font-size: 0.75rem; color: var(--text-secondary);">ASTM TCP Listener Port</label>
-              <input type="number" id="net-port" class="form-input" value="5001" min="1024" max="65535" style="width: 100%;" required>
+            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 0.5rem;">
+              <div>
+                <label style="font-size: 0.75rem; color: var(--text-secondary);">Local Bind IP (0.0.0.0)</label>
+                <input type="text" id="net-host" class="form-input" value="0.0.0.0" style="width: 100%;" required>
+              </div>
+              <div>
+                <label style="font-size: 0.75rem; color: var(--text-secondary);">Local Listen Port</label>
+                <input type="number" id="net-port" class="form-input" value="5001" min="1024" max="65535" style="width: 100%;" required>
+              </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 0.5rem;">
+              <div>
+                <label style="font-size: 0.75rem; color: var(--text-secondary);">Remote Analyzer PC IP (for CLIENT / BOTH)</label>
+                <input type="text" id="net-remote-host" class="form-input" placeholder="e.g. 10.40.14.211" style="width: 100%;">
+              </div>
+              <div>
+                <label style="font-size: 0.75rem; color: var(--text-secondary);">Remote Port</label>
+                <input type="number" id="net-remote-port" class="form-input" value="5000" min="1024" max="65535" style="width: 100%;">
+              </div>
             </div>
 
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">

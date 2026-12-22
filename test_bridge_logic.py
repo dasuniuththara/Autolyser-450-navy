@@ -1407,7 +1407,7 @@ class TestDialabVariableSerialProtocol(unittest.TestCase):
         from bridge_server import process_parsed_session
         from transformer import ResultTransformer
 
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
             orig_path = ds_mod.SQLITE_DB_PATH
             ds_mod.SQLITE_DB_PATH = os.path.join(td, "val_test.db")
             try:
@@ -1499,6 +1499,75 @@ class TestDialabVariableSerialProtocol(unittest.TestCase):
                 # Finalize Navy HHIMS 3.5 order
                 self.assertTrue(dbm.finalize_navy_hhims_order("262518", mlt_comment="Verified", status="Available"))
             finally:
+                ds_mod.SQLITE_DB_PATH = orig_path
+
+    def test_tcp_client_mode_connects_to_analyzer_server(self):
+        import os
+        import socket
+        import tempfile
+        import threading
+        import time
+        import data_store as ds_mod
+        from astm_protocol import build_frame, ENQ, ACK, EOT
+        from bridge_server import SelectraBridgeServer
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            orig_path = ds_mod.SQLITE_DB_PATH
+            ds_mod.SQLITE_DB_PATH = os.path.join(td, "tcp_client_test.db")
+            srv_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            srv_sock.bind(("127.0.0.1", 0))
+            srv_sock.listen(1)
+            srv_port = srv_sock.getsockname()[1]
+
+            received_ack = {"ok": False}
+
+            def _mock_analyzer_server():
+                conn, _ = srv_sock.accept()
+                try:
+                    conn.settimeout(3.0)
+                    conn.sendall(ENQ)
+                    r1 = conn.recv(16)
+                    if ACK in r1:
+                        received_ack["ok"] = True
+                    f1 = build_frame(1, "H|\\^&|||AL450|||||||P|1\rP|1\rO|1|262999\rR|1|^^^GLU|110|mg/dl||N\rL|1|N\r")
+                    conn.sendall(f1)
+                    conn.recv(16)
+                    conn.sendall(EOT)
+                finally:
+                    conn.close()
+
+            t_srv = threading.Thread(target=_mock_analyzer_server, daemon=True)
+            t_srv.start()
+
+            cfg_path = os.path.join(td, "cfg.ini")
+            with open(cfg_path, "w", encoding="utf-8") as cf:
+                cf.write(
+                    "[Database]\nhost = 127.0.0.1\nport = 33999\nconnect_timeout = 1\n"
+                    f"[Network]\nenabled = true\ntcp_role = CLIENT\nremote_host = 127.0.0.1\nremote_port = {srv_port}\n"
+                    "[Serial]\nenabled = false\n"
+                    "[Analyzer]\nmachine_id = AL450\nrequire_mlt_validation = true\n"
+                )
+
+            bridge = SelectraBridgeServer(config_path=cfg_path)
+            bridge.db._get_connection = lambda: (_ for _ in ()).throw(RuntimeError("offline_test"))
+            t_br = threading.Thread(target=bridge.start, daemon=True)
+            t_br.start()
+            try:
+                deadline = time.time() + 5.0
+                orders = []
+                store = ds_mod.LocalDataStore(ds_mod.SQLITE_DB_PATH)
+                while time.time() < deadline:
+                    orders = store.get_validation_orders(search="262999")
+                    if orders:
+                        break
+                    time.sleep(0.15)
+                self.assertTrue(received_ack["ok"])
+                self.assertEqual(len(orders), 1)
+                self.assertEqual(orders[0]["items"][0]["test_value"], "110")
+                self.assertEqual(orders[0]["items"][0]["status"], "INTERFACED")
+            finally:
+                bridge.stop()
+                srv_sock.close()
                 ds_mod.SQLITE_DB_PATH = orig_path
 
 

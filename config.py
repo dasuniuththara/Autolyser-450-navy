@@ -106,6 +106,9 @@ class NetworkConfig:
     enabled: bool = True
     host: str = "0.0.0.0"
     port: int = 5001
+    tcp_role: str = "SERVER"          # SERVER, CLIENT, or BOTH
+    remote_host: str = ""             # Analyzer PC IP when tcp_role is CLIENT or BOTH
+    remote_port: int = 5000           # Analyzer PC TCP port when tcp_role is CLIENT or BOTH
     web_ui_port: int = 5156
     web_ui_host: str = "127.0.0.1"
     timeout: int = 30
@@ -272,6 +275,11 @@ class AppConfig:
                 self.network.enabled = _get_bool(sec, "enabled", self.network.enabled)
                 self.network.host = _get_str(sec, "host", self.network.host)
                 self.network.port = _get_int(sec, "port", self.network.port)
+                role = _get_str(sec, "tcp_role", self.network.tcp_role).upper()
+                if role in ("SERVER", "CLIENT", "BOTH"):
+                    self.network.tcp_role = role
+                self.network.remote_host = _get_str(sec, "remote_host", self.network.remote_host)
+                self.network.remote_port = _get_int(sec, "remote_port", self.network.remote_port)
                 self.network.web_ui_port = _get_int(sec, "web_ui_port", self.network.web_ui_port)
                 self.network.web_ui_host = _get_str(sec, "web_ui_host", self.network.web_ui_host) or "127.0.0.1"
                 self.network.timeout = _get_int(sec, "timeout", self.network.timeout)
@@ -446,6 +454,9 @@ class AppConfig:
         parser.set("Network", "enabled", "true" if self.network.enabled else "false")
         parser.set("Network", "host", str(self.network.host))
         parser.set("Network", "port", str(self.network.port))
+        parser.set("Network", "tcp_role", str(self.network.tcp_role))
+        parser.set("Network", "remote_host", str(self.network.remote_host))
+        parser.set("Network", "remote_port", str(self.network.remote_port))
         parser.set("Network", "web_ui_port", str(self.network.web_ui_port))
         parser.set("Network", "web_ui_host", str(self.network.web_ui_host))
         parser.set("Network", "timeout", str(self.network.timeout))
