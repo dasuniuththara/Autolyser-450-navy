@@ -122,7 +122,7 @@ class DatabaseManager:
             "actively refused", "10060", "10061", "lost connection",
             "no mysql driver", "not installed", "unable to connect",
             "offline backoff", "packet sequence number", "read of closed file",
-            "already closed", "nonetype"
+            "already closed", "nonetype", "1040", "too many connections"
         ))
 
     def _get_connection(self):
@@ -1557,3 +1557,9 @@ class DatabaseManager:
             except Exception:
                 pass
         self._conn = None
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass

@@ -40,6 +40,11 @@ def check_db_cached(db, cache_ttl: float = 6.0) -> bool:
         _cached_db_status = db.test_connection()
     except Exception:
         _cached_db_status = False
+    finally:
+        try:
+            db.close()
+        except Exception:
+            pass
     _last_db_check_time = now
     return _cached_db_status
 
